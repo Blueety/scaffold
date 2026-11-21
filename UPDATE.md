@@ -19,7 +19,7 @@ bash scripts/scaffold-update.sh ../my-project-name --write   # 真的写
 |---|---|
 | 项目没动过这个文件 | 直接升级到新模板 |
 | 项目改过、模板没动 | 原样保留（`mechanism` 类除外：本地一改就取模板版，见下） |
-| 两边都改过 | `templates/.scaffold-kinds` 标成 `mechanism` 的取模板版（本地改动备份到现场）；其余走 `git merge-file`，合不拢就写冲突标记并返回 1 |
+| 两边都改过 | `templates/.scaffold-kinds` 标成 `mechanism` 的取模板版（本地改动备份到现场）；其余走 `git merge-file`，合不拢就写冲突标记并返回 1；`git merge-file` 本身出错时项目文件原样不动、返回 2 |
 | 模板新增 | 加进去；项目已有同名文件则跳过，不覆盖（`mechanism` 类除外） |
 | 模板删掉 | 项目没动过就删，改过就保留并报告 |
 

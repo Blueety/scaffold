@@ -5,6 +5,7 @@
 #
 # 覆盖的是「报告里出过事故的那几条」，不是行覆盖率：
 #   - 冲突现场留不留得住（base/ours/theirs）
+#   - merge-file 出错时项目文件原样不动、退出码 2（不把错误当冲突写回空文件）
 #   - 目标仓库脏时拒写、--force 放行
 #   - 裁决生效：keep-local 之后不再起冲突；模板变了要提示
 #   - union 只追加、不删本地行
@@ -100,6 +101,10 @@ else
 fi
 if [ -n "$kd" ] && grep -q '本地改的一行' "$kd/docs/commands.md.ours"; then ok "ours 是冲突前的内容"; else no "ours 是冲突前的内容"; fi
 if [ -n "$kd" ] && [ -d "$P/.git/scaffold-work" ]; then ok "现场放在 .git 里（不进 git status）"; else no "现场放在 .git 里"; fi
+# 冲突分支最容易出的事故不是「没写标记」，而是 merge-file 报错后把空输出写回去
+# （Windows 上绝对路径踩过一次）：项目文件被清空，报告却仍说「已写冲突标记」。
+grep -q '^<<<<<<< local$' "$P/docs/commands.md" && ok "冲突标记真的写进了项目文件" || no "冲突标记真的写进了项目文件"
+grep -q '本地改的一行' "$P/docs/commands.md" && ok "项目文件没有被清空" || no "项目文件没有被清空"
 
 # ---------------------------------------------------------------- 3. 脏树
 
@@ -323,6 +328,32 @@ commit_all "$P" own
 out="$("$B" "$UP" "$P" --diff 2>&1)"
 has "跳过   docs/new-thing.md" "$out" "报成跳过"
 has "模板" "$out" "给了行数提示"
+
+# ---------------------------------------------------------------- 14. merge-file 出错
+
+echo "== merge-file 出错不碰项目文件 =="
+# 真错误（255）不等于冲突（1..127）。假 git 只拦 merge-file，其余调用原样转发，
+# 验证「出错就保留项目文件 + 退出码 2」，而不是把空的 $merged 覆盖回去。
+P="$TMP/p14"; cp -r "$TMP/withver" "$P"
+printf '\n本地改的一行\n' >> "$P/docs/commands.md"
+commit_all "$P" local-edit
+REAL_GIT="$(command -v git)"
+mkdir -p "$TMP/fakebin"
+cat > "$TMP/fakebin/git" <<EOS
+#!/usr/bin/env bash
+if [ "\${1:-}" = "merge-file" ]; then
+    echo "error: Could not stat (simulated)" >&2
+    exit 255
+fi
+exec "$REAL_GIT" "\$@"
+EOS
+chmod +x "$TMP/fakebin/git"
+before="$(sha1sum < "$P/docs/commands.md")"
+out="$(REAL_GIT="$REAL_GIT" PATH="$TMP/fakebin:$PATH" "$B" "$UP" "$P" --write 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && ok "合并失败退出码 2" || no "合并失败退出码 2（实际 $rc）"
+[ "$(sha1sum < "$P/docs/commands.md")" = "$before" ] && ok "合并失败时项目文件原样未动" || no "合并失败时项目文件原样未动"
+has "失败   docs/commands.md" "$out" "报成失败"
+not "冲突   docs/commands.md" "$out" "没有把错误冒充成冲突"
 
 printf '\n结果: PASS %d / FAIL %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

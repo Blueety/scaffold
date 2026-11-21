@@ -29,6 +29,7 @@
 #   theirs == base      → 保留 ours（只有本地改动）
 #   ours == theirs      → 未变
 #   两边都改过          → git merge-file 合并；有冲突就写冲突标记并报告
+#                         git merge-file 本身出错时不动项目文件（见退出码 2）
 #   只在 theirs 里有    → 新增
 #   只在 base 里有      → 模板删掉了：ours 没改就删，改过就保留并报告
 #
@@ -59,7 +60,8 @@
 # .ours/.base/.theirs 三方快照，可以拿它们复核或重跑 git merge-file。
 # 写完要自己看一眼 `git diff` 再提交——脚本不做提交。
 #
-# 退出码：0 = 完成（含无事可做），1 = 有冲突需要人工处理，2 = 用法/环境错误。
+# 退出码：0 = 完成（含无事可做），1 = 有冲突需要人工处理，
+#         2 = 用法/环境错误（含 git merge-file 出错，此时对应文件一律不写）。
 # <<< usage
 
 set -u
@@ -441,8 +443,8 @@ write_json() {
         printf '  "baseline_source": "%s",\n' "$(json_escape "${BASE_SOURCE:-}")"
         printf '  "new": "%s",\n' "${NEW_COMMIT:-}"
         if [ "$WRITE" -eq 1 ]; then printf '  "write": true,\n'; else printf '  "write": false,\n'; fi
-        printf '  "counts": {"upgrade": %d, "merge": %d, "union": %d, "keep": %d, "overwrite": %d, "conflict": %d, "add": %d, "delete": %d, "skip": %d, "unchanged": %d, "foreign": %d},\n' \
-            "$n_up" "$n_merge" "$n_union" "$n_keep" "$n_over" "$n_conf" "$n_add" "$n_del" "$n_skip" "$n_same" "$n_foreign"
+        printf '  "counts": {"upgrade": %d, "merge": %d, "union": %d, "keep": %d, "overwrite": %d, "conflict": %d, "failed": %d, "add": %d, "delete": %d, "skip": %d, "unchanged": %d, "foreign": %d},\n' \
+            "$n_up" "$n_merge" "$n_union" "$n_keep" "$n_over" "$n_conf" "$n_fail" "$n_add" "$n_del" "$n_skip" "$n_same" "$n_foreign"
         printf '  "gate": {"violations": %s, "previous": %s},\n' \
             "${gate_violations:-null}" "${GATE_PREV:-null}"
         printf '  "files": ['
@@ -525,7 +527,7 @@ fi
 
 # ---------------------------------------------------------------- 逐文件
 
-n_up=0 n_keep=0 n_merge=0 n_conf=0 n_add=0 n_del=0 n_same=0 n_foreign=0
+n_up=0 n_keep=0 n_merge=0 n_conf=0 n_fail=0 n_add=0 n_del=0 n_same=0 n_foreign=0
 n_skip=0 n_union=0 n_stale=0 n_over=0
 STALE=()
 ACTIONS=()
@@ -791,13 +793,22 @@ while IFS= read -r p; do
         # 本地那一版先归一到 LF 再参与合并：项目锁 eol=lf，CR 不是内容。
         # 不归一的话，一个 CRLF 文件会被 git merge-file 判成「每一行都变了」。
         sed 's/\r$//' "$o" > "$WORK/ours.lf"
-        if git merge-file -p -L local -L scaffold-base -L scaffold-new "$WORK/ours.lf" "$b" "$t" > "$merged"; then
+        # 切到 $WORK、只给相对路径：Git for Windows 的 git.exe 在 MSYS 参数转换被
+        # 关掉时（MSYS2_ARG_CONV_EXCL 等）不认 /d/...、/tmp/... 这类 MSYS 绝对路径，
+        # 直接 "Could not stat"、返回 255 且什么都不输出。
+        ( cd "$WORK" && git merge-file -p -L local -L scaffold-base -L scaffold-new \
+            ours.lf "base/$p" "theirs/$p" ) > "$merged"
+        mrc=$?
+        # git merge-file 的退出码不是 0/1：干净合并 0，否则是**冲突个数**（截断到
+        # 127），负数（shell 里是 255）才是真错误。所以「>1 就算错」是错的——
+        # 一个文件三处冲突，退出码就是 3，那仍是该写回项目的冲突标记。
+        if [ "$mrc" -eq 0 ]; then
             printf '  合并   %s\n' "$p"
             n_merge=$((n_merge + 1))
             ACTIONS+=("合并    $p")
             show_diff "$b" "$t"
             if [ "$WRITE" -eq 1 ]; then cat "$merged" > "$o"; mark_exec "$p"; fi
-        else
+        elif [ "$mrc" -lt 128 ]; then
             printf '  冲突   %s（已写冲突标记）\n' "$p"
             n_conf=$((n_conf + 1))
             ACTIONS+=("冲突    $p")
@@ -807,6 +818,13 @@ while IFS= read -r p; do
                 cat "$merged" > "$o"
                 mark_exec "$p"
             fi
+        else
+            # 真错误不是冲突：$merged 是空的或只有半截，写回去等于清空项目文件。
+            # 项目文件保持原样，退出码 2，现场留三方快照供人工重跑。
+            printf '  失败   %s（git merge-file 出错，返回 %d；项目文件未改动）\n' "$p" "$mrc"
+            n_fail=$((n_fail + 1))
+            ACTIONS+=("失败    $p")
+            if [ "$WRITE" -eq 1 ]; then keep_conflict "$p" "$o" "$b" "$t"; fi
         fi
     fi
 done < <(
@@ -837,12 +855,12 @@ fi
 
 # ---------------------------------------------------------------- 汇总
 
-printf '\n汇总: 升级 %d / 合并 %d / 并集 %d / 保留 %d / 覆盖 %d / 冲突 %d / 新增 %d / 删除 %d / 跳过 %d / 未变 %d / 未动 %d\n' \
-    "$n_up" "$n_merge" "$n_union" "$n_keep" "$n_over" "$n_conf" "$n_add" "$n_del" "$n_skip" "$n_same" "$n_foreign"
+printf '\n汇总: 升级 %d / 合并 %d / 并集 %d / 保留 %d / 覆盖 %d / 冲突 %d / 失败 %d / 新增 %d / 删除 %d / 跳过 %d / 未变 %d / 未动 %d\n' \
+    "$n_up" "$n_merge" "$n_union" "$n_keep" "$n_over" "$n_conf" "$n_fail" "$n_add" "$n_del" "$n_skip" "$n_same" "$n_foreign"
 
 # 「下次还得人工」= 这次两边都动过的文件。数字不落盘就是每次重新猜一遍。
 # 覆盖（机制文件）不算：它每次都是自动处理，不需要人。
-both=$((n_merge + n_conf + n_union + n_stale))
+both=$((n_merge + n_conf + n_union + n_stale + n_fail))
 if [ "$both" -gt 0 ]; then
     printf '下次同步预计仍需人工: %d 个（模板与本地都在动）\n' "$both"
     [ "$n_stale" -eq 0 ] && [ "$n_skip" -eq 0 ] && \
@@ -857,6 +875,11 @@ if [ -d "$PROJECT/tasks" ] && [ -n "$(find "$PROJECT/tasks" -mindepth 1 -maxdept
 fi
 
 if [ "$WRITE" -eq 0 ]; then
+    if [ "$n_fail" -gt 0 ]; then
+        printf '\n有 %d 个文件合并失败（git merge-file 出错，不是冲突），先查清原因再 --write。\n' "$n_fail"
+        [ -n "$JSON_OUT" ] && write_json
+        exit 2
+    fi
     printf '\n这是预览，没有写盘。确认后加 --write 执行。\n'
     [ -n "$JSON_OUT" ] && write_json
     exit 0
@@ -887,6 +910,12 @@ if [ -n "$KEEP_DIR" ]; then
 fi
 
 [ -n "$JSON_OUT" ] && write_json
+
+if [ "$n_fail" -gt 0 ]; then
+    printf '\n有 %d 个文件合并失败（git merge-file 出错，不是冲突），这些文件保持原样、没有写盘。\n' "$n_fail"
+    [ -n "$KEEP_DIR" ] && printf '现场目录里有 .ours/.base/.theirs，可以手动重跑 merge-file: %s\n' "$KEEP_DIR"
+    exit 2
+fi
 
 if [ "$n_conf" -gt 0 ]; then
     printf '\n有 %d 个文件冲突，搜索 <<<<<<< 处理。' "$n_conf"
