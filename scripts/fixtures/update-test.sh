@@ -22,7 +22,16 @@ UPDATE="$REPO_ROOT/scripts/scaffold-update.sh"
 INIT="$REPO_ROOT/init.sh"
 B="${BASH:-bash}"
 
+# 原生 git.exe 在部分 Windows 环境里不认 /d/...、/tmp/... 这类 MSYS 绝对路径
+# （`git -C` 报 cannot change to，`merge-file` 报 Could not stat），而 D:/... 一律可用。
+# 临时目录统一转成混合形式，后面几十处 git -C 才不会跑到空环境上。
+# Linux/macOS 上没有 cygpath，原样返回。
+native_path() {
+    if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
+}
+
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/update-test.XXXXXX")"
+TMP="$(native_path "$TMP")"
 trap 'rm -rf "$TMP"' EXIT
 
 pass=0; fail=0
@@ -348,8 +357,16 @@ fi
 exec "$REAL_GIT" "\$@"
 EOS
 chmod +x "$TMP/fakebin/git"
+# PATH 里不能用混合形式：`D:/tmp/x` 会被冒号切成 `D` 和 `/tmp/x` 两段，假 git
+# 永远查不到（报告里那 4 个假 FAIL 就是这么来的）。用 POSIX 形式，并当场验证注入生效，
+# 不生效就阻塞——否则整节断言都在空环境上跑。
+fakebin="$( cd "$TMP/fakebin" && pwd )"
+if [ "$(PATH="$fakebin:$PATH" command -v git)" != "$fakebin/git" ]; then
+    printf '错误: 假 git 没通过 PATH 生效（%s），这一节不能给可信结果\n' "$fakebin/git" >&2
+    exit 2
+fi
 before="$(sha1sum < "$P/docs/commands.md")"
-out="$(REAL_GIT="$REAL_GIT" PATH="$TMP/fakebin:$PATH" "$B" "$UP" "$P" --write 2>&1)"; rc=$?
+out="$(REAL_GIT="$REAL_GIT" PATH="$fakebin:$PATH" "$B" "$UP" "$P" --write 2>&1)"; rc=$?
 [ "$rc" -eq 2 ] && ok "合并失败退出码 2" || no "合并失败退出码 2（实际 $rc）"
 [ "$(sha1sum < "$P/docs/commands.md")" = "$before" ] && ok "合并失败时项目文件原样未动" || no "合并失败时项目文件原样未动"
 has "失败   docs/commands.md" "$out" "报成失败"
