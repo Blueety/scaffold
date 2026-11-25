@@ -39,6 +39,7 @@ trap 'rm -rf "$TMP"' EXIT
 pass=0; fail=0
 ok()  { printf '  ok   %s\n' "$1"; pass=$((pass + 1)); }
 no()  { printf '  FAIL %s\n' "$1"; fail=$((fail + 1)); }
+skip() { printf '  skip %s\n' "$1"; }
 has() { if printf '%s' "$2" | grep -qF -- "$1"; then ok "$3"; else no "$3"; fi; }
 not() { if printf '%s' "$2" | grep -qF -- "$1"; then no "$3"; else ok "$3"; fi; }
 tree_sig() { ( cd "$1" && find . -type f -not -path './.git/*' | sort | xargs sha1sum 2>/dev/null | sha1sum ); }
@@ -360,7 +361,12 @@ echo "== 旧版模板生成的项目能升上来 =="
 # 当前模板生成的，这条路径一行都没被走过。
 OLD="$(git -C "$REPO_ROOT" rev-list -n 1 --skip=1 HEAD 2>/dev/null || true)"
 if [ -z "$OLD" ]; then
-    no "脚手架历史不足 2 个提交，造不出旧版项目"
+    # 浅克隆没有上一个提交。本地跳过；CI 必须能取到，否则这条路径永远没人跑。
+    if [ -n "${CI:-}" ]; then
+        no "CI 里取不到旧提交（checkout 需要 fetch-depth: 2）"
+    else
+        skip "脚手架历史不足 2 个提交（浅克隆），旧版升级用例未跑"
+    fi
 else
     OLDS="$TMP/oldscaf"
     mkdir -p "$OLDS/templates"

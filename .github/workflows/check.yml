@@ -12,7 +12,11 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
+      # fetch-depth: 2 —— update-test 的「旧版模板生成 → 升上来」用例要取上一个提交；
+      # 浅克隆（默认 1）会让这条路径永远没人跑。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: 树与两脚本产物逐字节比对
         shell: pwsh
@@ -37,7 +41,11 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
+      # fetch-depth: 2 —— update-test 的「旧版模板生成 → 升上来」用例要取上一个提交；
+      # 浅克隆（默认 1）会让这条路径永远没人跑。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       # 比对前先把模板里的占位符按生成的名称展开——这是 init 做的事，不是差异。
       # 没写死是哪两个文件：grep 找现存占位符，模板以后加/删都跟得上。
@@ -69,7 +77,11 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
+      # fetch-depth: 2 —— update-test 的「旧版模板生成 → 升上来」用例要取上一个提交；
+      # 浅克隆（默认 1）会让这条路径永远没人跑。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: 用系统 bash 3.2 生成项目
         run: |
