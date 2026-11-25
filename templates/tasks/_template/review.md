@@ -44,4 +44,4 @@
 
 ## 结论
 
-<!-- 一轮审完的结论。仍有未解决的 Critical 时不要往下走。 -->
+<!-- 一轮审完的结论。仍有未解决的 Critical 时不要往下走（Critical 的定义见 `skills/pre-review/SKILL.md` 的「严重度」）。 -->
