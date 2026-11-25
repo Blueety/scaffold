@@ -11,6 +11,8 @@
 #   - union 只追加、不删本地行
 #   - 落盘后跑闸门报数
 #   - 预览不写盘
+#   - init 写下生成时的基线（.scaffold-version），更新器直接用它
+#   - 上一版模板生成的项目（没有版本记录）能靠内容比对挑对基线并合上来
 #
 # 退出码 0 = 全过。
 
@@ -68,6 +70,11 @@ mkdir -p "$TMP/gen"
 cp -r "$TMP/gen/demo" "$TMP/base-project"
 commit_all "$TMP/base-project" init
 
+# init 会把生成时的脚手架提交写进项目；更新器拿它当基线，不再按内容猜。
+stamp="$(cat "$TMP/base-project/.scaffold-version" 2>/dev/null || true)"
+has "baseline_source=generated" "$stamp" "init 记下了基线来源"
+has "commit=$(git -C "$SCAF" rev-parse HEAD)" "$stamp" "init 记下了生成时的提交"
+
 # 让「新版模板」真的和旧版不同：改一个文件、加一个文件（只动 $SCAF，不动真实 templates/）
 printf '\n## fixture 新增的一节\n' >> "$SCAF/templates/docs/commands.md"
 printf '# 新文档\n' > "$SCAF/templates/docs/new-thing.md"
@@ -86,6 +93,7 @@ ok "fixture 就绪"
 
 echo "== 预览不写盘 =="
 P="$TMP/p1"; cp -r "$TMP/base-project" "$P"
+rm -f "$P/.scaffold-version"   # 这一节测的是「没有版本文件」的老项目路径
 before="$(tree_sig "$P")"
 out="$("$B" "$UP" "$P" 2>&1)"
 has "预览" "$out" "预览"
@@ -199,6 +207,10 @@ not "Broken pipe" "$err" "管道被关掉时不吐 Broken pipe"
 
 echo "== 基线一致率阈值 =="
 P="$TMP/p8"; cp -r "$TMP/base-project" "$P"
+# 这一节测「没有可用基线 → 按内容比对」。init 现在会写 .scaffold-version，
+# 先删掉并提交，否则更新器直接用那个提交，一致率根本不会被算。
+rm -f "$P/.scaffold-version"
+commit_all "$P" no-stamp
 # 把项目里几乎所有模板文件都改一行，一致率必然掉到阈值以下
 while IFS= read -r f; do
     case "$f" in AGENTS.md|README.md) continue ;; esac
@@ -217,7 +229,9 @@ has "按 --accept-guess" "$out" "放行时仍然提醒"
 
 echo "== --adopt-baseline =="
 P="$TMP/p9"; cp -r "$TMP/base-project" "$P"
+# 和上一节同理：删掉生成时写的基线并提交，让工作区干净、只剩「没有版本文件」。
 rm -f "$P/.scaffold-version"
+commit_all "$P" no-stamp
 before="$(tree_sig "$P")"
 out="$("$B" "$UP" "$P" --adopt-baseline "$BASE_SHA" 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && ok "adopt 退出码 0" || no "adopt 退出码 0（实际 $rc）"
@@ -337,6 +351,51 @@ commit_all "$P" own
 out="$("$B" "$UP" "$P" --diff 2>&1)"
 has "跳过   docs/new-thing.md" "$out" "报成跳过"
 has "模板" "$out" "给了行数提示"
+
+# ---------------------------------------------------------------- 13b. 旧版生成 → 更新到当前模板
+
+echo "== 旧版模板生成的项目能升上来 =="
+# 真实旅程：项目由**上一版** templates 生成，没有可继承的基线记录（拷贝分发）。
+# 更新器必须靠内容比对挑对版本，再把当前模板合进去。合成 fixture 里项目总是从
+# 当前模板生成的，这条路径一行都没被走过。
+OLD="$(git -C "$REPO_ROOT" rev-list -n 1 --skip=1 HEAD 2>/dev/null || true)"
+if [ -z "$OLD" ]; then
+    no "脚手架历史不足 2 个提交，造不出旧版项目"
+else
+    OLDS="$TMP/oldscaf"
+    mkdir -p "$OLDS/templates"
+    if git -C "$REPO_ROOT" archive --format=tar "$OLD:templates" | tar -xf - -C "$OLDS/templates"; then
+        cp "$REPO_ROOT/init.sh" "$OLDS/init.sh"
+        mkdir -p "$TMP/gen-old"
+        if ( cd "$TMP/gen-old" && "$B" "$OLDS/init.sh" old-demo >/dev/null 2>&1 ); then
+            P="$TMP/p15"; cp -r "$TMP/gen-old/old-demo" "$P"
+            commit_all "$P" init
+            has "baseline_source=copy" "$(cat "$P/.scaffold-version" 2>/dev/null || true)" "没有 git 历史的旧脚手架 → 记成 copy"
+            out="$("$B" "$UPDATE" "$P" --write 2>&1)"; rc=$?
+            [ "$rc" -eq 0 ] && ok "从旧版升到当前模板（退出码 0）" || { no "从旧版升到当前模板（退出码 $rc）"; }
+            cur="$TMP/p15-preview.md"
+            sed 's/{{PROJECT_NAME}}/old-demo/g' "$REPO_ROOT/templates/skills/pre-review/SKILL.md" > "$cur"
+            if cmp -s "$cur" "$P/skills/pre-review/SKILL.md"; then
+                ok "更新后的文件等于当前模板（逐字节）"
+            else
+                no "更新后的文件等于当前模板（逐字节）"
+            fi
+            vfile="$(cat "$P/.scaffold-version" 2>/dev/null || true)"
+            # 脚手架工作区干净时记当前提交；有未提交改动时更新器**故意**留空，
+            # 并在输出里说明（否则会把一个和实际内容不符的提交记成基线）。
+            if printf '%s\n' "$vfile" | grep -qx "commit=$(git -C "$REPO_ROOT" rev-parse HEAD)" ||
+               printf '%s' "$out" | grep -q "不记录基线提交"; then
+                ok "更新后基线指向当前提交（或因脚手架脏树明确说明留空）"
+            else
+                no "更新后基线指向当前提交（或因脚手架脏树明确说明留空）"
+            fi
+        else
+            no "用旧版模板生成项目（init.sh 失败）"
+        fi
+    else
+        no "展开旧版模板失败"
+    fi
+fi
 
 # ---------------------------------------------------------------- 14. merge-file 出错
 

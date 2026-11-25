@@ -188,6 +188,31 @@ while IFS= read -r f; do
     rm -f "$tmp"
 done < <(find "$TARGET_DIR" -type f)
 
+# 记录这个项目是由哪个脚手架版本生成的。更新器读它当基线，省掉「按内容猜版本」；
+# 报问题时也靠它定位是哪一版模板产出的。
+#
+# 只写 ASCII，且两个 init 的产物必须逐字节相同（脚本是两种语言写的，产物不能分叉）。
+# 工作区里 templates/ 有未提交改动时不能记成某个提交——那时的内容不对应任何版本，
+# 记成 generated-dirty，让更新器退回按内容比对。
+write_version() {
+    if ! git -C "$SCRIPT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+        printf 'baseline_source=copy\n'
+    elif [ -n "$(git -C "$SCRIPT_DIR" status --porcelain -- templates 2>/dev/null || true)" ]; then
+        printf 'baseline_source=generated-dirty\n'
+    else
+        _sha="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)"
+        if [ -n "$_sha" ]; then
+            printf 'baseline_source=generated\ncommit=%s\n' "$_sha"
+        else
+            printf 'baseline_source=copy\n'
+        fi
+    fi
+}
+if ! write_version > "$TARGET_DIR/.scaffold-version"; then
+    echo "错误: 写入 .scaffold-version 失败"
+    exit 1
+fi
+
 # 初始化 git。断言真的建出来了，不把失败当成功。
 #
 # 一律用 git -C "$TARGET_DIR"，不 cd 进去：Windows 会规范化尾随点之类的路径，

@@ -164,7 +164,7 @@ bash scripts/scaffold-update.sh /path/to/my-project --write    # 写盘（脚本
 - **mechanism**（角色提示词、`skills/*`、闸门脚本、钩子、任务模板）：取模板版，本地改动备份到现场目录。这类文件本地改了，说明该往上反馈，不是该留一份分叉
 - **content**（`docs/commands.md`、`docs/pitfalls.md`、`AGENTS.md` 正文等）：走三方合并；反复冲突的用 `--keep-local` / `--union` 裁决一次，之后不再打扰
 
-基线从 `.scaffold-version` 记的提交来；老项目没有这个文件时，按内容在脚手架历史里比对，挑最像的版本并报一致率。
+基线从 `.scaffold-version` 记的提交来（生成时就写进项目，`init` 记下当时的脚手架提交）；老项目没有这个文件时，按内容在脚手架历史里比对，挑最像的版本并报一致率。
 
 ## 它不适用于
 

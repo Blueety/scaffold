@@ -943,6 +943,39 @@ function slice_check(   type, tier, prio, st, n, t) {
 
 # ---------------------------------------------------------------- review.md（裁决单）
 
+# 这一行标题是不是 review.md 自己的一个节（「审查者原文」也算，用于找下一个节）。
+# 贴进来的报告自带 `## 覆盖` 这类标题，它们不是 review.md 的节。
+function is_review_section(t,   k) {
+    for (k = 1; k <= 5; k++)
+        if (title_matches(t, REVIEW_SECS[k])) return 1
+    return 0
+}
+
+# 「审查者原文」里有没有实际内容。边界取 review.md 自己的下一个节，而不是任意标题：
+# 报告是从 `## 改动摘要` 开始的，按标题截断会把整份真实报告当成空。
+function source_report_empty(   i, hl, t, started) {
+    started = 0
+    for (i = 1; i <= NL; i++) {
+        hl = heading_level(L[i])
+        if (!started) {
+            if (hl > 0) {
+                t = L[i]
+                sub(/^#+[[:space:]]+/, "", t); sub(/[[:space:]]+$/, "", t)
+                if (title_matches(t, "审查者原文")) started = 1
+            }
+            continue
+        }
+        if (hl > 0) {
+            t = L[i]
+            sub(/^#+[[:space:]]+/, "", t); sub(/[[:space:]]+$/, "", t)
+            if (is_review_section(t)) break
+            continue
+        }
+        if (L[i] ~ /[^[:space:]]/) return 0
+    }
+    return 1
+}
+
 # 只有 T2 / T3 需要。模板里那几段说明文字如果被当成内容，一个没填的裁决单会通过。
 function review_check(   i, undecided) {
     gate_check("review")
@@ -963,8 +996,18 @@ function review_check(   i, undecided) {
 
     t = section_text("审查者原文")
     gsub(/[[:space:]]/, "", t)
-    if (t == "")
+    # 逐字贴进来的报告自带 `## 改动摘要` 这类标题，md_section 会在第一个同级标题处
+    # 截断，于是「原文非空」在真实报告上必然误报（fixture 里只有一行纯文本，藏住了）。
+    # 这里按 review.md 自己的节边界判断，报告内部的标题不算结束。
+    if (source_report_empty())
         V("「## 审查者原文」留空了——审查者的报告要逐字贴进来，那是「它真的审过」的唯一证据")
+
+    # 覆盖与行为变更是 pre-review 第 2 步的强制输出。整段被截掉、被「这次比较简单」
+    # 跳过，以前没有任何东西会失败。标题在不在可以机械判定；判断质量仍然归人。
+    if (!has_section("覆盖"))
+        V("「审查者原文」里缺「## 覆盖」——每个改动文件都要落到「已审 / 未审+理由」，被截掉的报告不算审过")
+    if (!has_section("行为变更"))
+        V("「审查者原文」里缺「## 行为变更」——没有对外形状变化也要写「不适用（改动不触及对外形状）」")
 
     undecided = section_text("审查者明确未判断的")
     gsub(/[[:space:]]/, "", undecided)

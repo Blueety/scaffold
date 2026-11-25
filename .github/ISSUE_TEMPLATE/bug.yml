@@ -1,0 +1,53 @@
+name: Bug
+description: 脚手架本身的问题（生成、更新、闸门、钩子、脚本）
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        报之前先确认用的哪一版。下面三项（版本、环境、完整输出）缺一项，问题就很可能定位不到那一行。
+        用生成出来的项目报问题时，`.scaffold-version` 里的 `commit` 或 `baseline_source` 就是版本线索。
+
+  - type: input
+    id: scaffold-version
+    attributes:
+      label: 脚手架版本
+      description: "在脚手架目录里跑：`git rev-parse HEAD`。用拷贝分发（没有 .git）就写「copy + 获取日期」，贴项目根的 `.scaffold-version` 也行。"
+      placeholder: 0c37c66...
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      description: "操作系统与版本；bash 的 `bash --version` 第一行；PowerShell 的 `$PSVersionTable.PSVersion`；git 的 `git --version`。涉及中文路径的，说明路径里有非 ASCII 或空格。"
+      placeholder: Windows 10 22H2 / Git Bash 5.2.37 / PS 5.1.19041 / git 2.45.1
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: 执行的命令与完整输出
+      description: 原样粘贴，别删报错行。输出太长就贴关键段，并说明截掉了什么。
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望 vs 实际
+      description: 一句期望，一句实际。能写「同一个命令在另一台机器/另一版上是 X」就更好——那是最快的对照。
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: 已经排掉的
+      options:
+        - label: 在干净目录里用当前模板重新生成过一次（用来区分「生成物坏了」和「环境/历史项目的问题」）
+        - label: `git config core.hooksPath` 输出是 `.githooks`（钩子没挂上时闸门是静默的）
+        - label: 不是从旧版脚手架一路更新上来的（更新路径的问题请注明 `.scaffold-version` 的 `baseline_source`）

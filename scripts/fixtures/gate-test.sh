@@ -128,7 +128,12 @@ review_text() {
     printf -- '- **给了它什么**: prd.md、plan.md、diff、AGENTS.md\n'
     printf -- '- **轮次**: 1\n\n'
     printf '## 审查者原文\n\n'
-    [ "$hole" = "empty_原文" ] || printf '审查者：第 1 行少了一个边界判断。\n'
+    if [ "$hole" != "empty_原文" ]; then
+        printf '## 改动摘要\n\n补了边界判断。\n\n'
+        [ "$hole" = "no_覆盖" ] || printf '## 覆盖\n\n- docs/commands.md 已审\n- src/a.sh 已审\n\n'
+        printf '## 行为变更\n\n不适用（改动不触及对外形状）\n\n'
+        printf '## Standards\n\n- [src/a.sh:3] 缺 else 分支\n\n## Spec\n\n无发现\n\n'
+    fi
     printf '\n## 逐条处理\n\n| # | 审查者发现（原文摘要） | 处理 | 依据 |\n|---|---|---|---|\n| 1 | 缺边界判断 | 改，补了 else 分支 | 重跑闸门通过 |\n\n'
     printf '## 审查者明确未判断的\n\n- 无\n\n'
     printf '## 结论\n\n'
@@ -652,6 +657,15 @@ has "审查者" "$out" "「审查者」留空要拦"
 review_text > "$P/tasks/2026-01-07-rev/review.md"
 out="$(staged_run "$P")"
 not "review.md" "$out" "填全的裁决单不再被报"
+
+# 覆盖 / 行为变更是 pre-review 的强制输出，但以前只有文字要求，整段被截掉也没人发现。
+review_text no_覆盖 > "$P/tasks/2026-01-07-rev/review.md"
+out="$(staged_run "$P")"
+has "缺「## 覆盖」" "$out" "报告里缺覆盖账要拦（技能要求，以前没人验）"
+
+review_text > "$P/tasks/2026-01-07-rev/review.md"
+out="$(staged_run "$P")"
+not "缺「## 覆盖」" "$out" "补上覆盖账后不再拦"
 
 sec "R2: plan.md 的目标与预估规模"
 echo "== R2: plan.md 的目标与预估规模 =="
@@ -1395,6 +1409,30 @@ has "推送被拦下" "$out" "手工运行（无 stdin）也会查"
 # 钩子被 git 调用时才传 ref：这里确认文件本身可执行（Windows 上 git add 记 100644 会让 clone 后静默跳过）
 modes="$( cd "$P" && git ls-files -s .githooks/pre-push | cut -d" " -f1 )"
 [ "$modes" = "100755" ] && ok "pre-push 在索引里是可执行文件（100755）" || no "pre-push 在索引里的模式是 $modes，clone 后会被静默跳过"
+
+# ---------------------------------------------------------------- 中文 + 空格的工作目录
+
+echo "== G-cwd: 中文与空格的工作目录 =="
+# CI 的临时目录永远是 ASCII 的。中文用户名、带空格的目录（`我的 项目`）是真实存在的，
+# 而 awk / git / find 在这些路径上失败的方式往往不是报错，是静默跳过。
+CJ="$TMP/中文 目录"
+mkdir -p "$CJ"
+if ( cd "$CJ" && "$B" "$INIT" cjk-proj >/dev/null 2>&1 ); then
+    ok "在中文+空格目录里生成项目"
+    CJP="$CJ/cjk-proj"
+    out="$( cd "$CJP" && "$B" scripts/check-gates.sh 2>&1 )"; rc=$?
+    if [ "$rc" -eq 0 ]; then ok "该路径下闸门能跑"; else no "该路径下闸门能跑（退出码 $rc）"; dump_out "$out"; fi
+    # 钩子是文档里的下一步（git add . && git commit）：第一次提交就要能过，
+    # 而且是在这个路径下通过 core.hooksPath 起的子进程跑。
+    if ( cd "$CJP" && git add -A >/dev/null 2>&1 &&
+         git -c user.email=t@t -c user.name=t commit -qm init >/dev/null 2>&1 ); then
+        ok "该路径下第一次提交能过钩子"
+    else
+        no "该路径下第一次提交能过钩子"
+    fi
+else
+    no "在中文+空格目录里生成项目"
+fi
 
 printf '\n结果: PASS %d / FAIL %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

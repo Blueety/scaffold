@@ -188,6 +188,38 @@ foreach ($rel in @('scripts', '.githooks')) {
     }
 }
 
+# Record which scaffold version produced this project. The updater uses it as the
+# merge base instead of guessing by content, and an issue report can name the exact
+# version. ASCII only, and byte-identical to init.sh's output (the two scripts are
+# written in different languages; their products must not diverge).
+# A dirty templates/ tree does not correspond to any commit, so record that and let
+# the updater fall back to content matching.
+function Invoke-GitQuiet {
+    param([string[]]$GitArgs)
+    $prevEap = $ErrorActionPreference
+    # Native stderr becomes a terminating error under 'Stop'; relax it for the probe.
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = @(& git -C $ScriptDir @GitArgs 2>$null)
+        if ($LASTEXITCODE -ne 0) { return $null }
+        return ,$out
+    } catch { return $null } finally { $ErrorActionPreference = $prevEap }
+}
+
+$stamp = "baseline_source=copy`n"
+if ($null -ne (Invoke-GitQuiet @('rev-parse', '--git-dir'))) {
+    $dirty = Invoke-GitQuiet @('status', '--porcelain', '--', 'templates')
+    if ($null -ne $dirty -and $dirty.Count -gt 0) {
+        $stamp = "baseline_source=generated-dirty`n"
+    } else {
+        $head = Invoke-GitQuiet @('rev-parse', 'HEAD')
+        if ($null -ne $head -and $head.Count -gt 0 -and $head[0]) {
+            $stamp = "baseline_source=generated`ncommit=$($head[0])`n"
+        }
+    }
+}
+[System.IO.File]::WriteAllBytes((Join-Path $TargetDir '.scaffold-version'), $latin1.GetBytes($stamp))
+
 Write-Host ""
 Write-Host "Project '$ProjectName' created!" -ForegroundColor Green
 Write-Host ""

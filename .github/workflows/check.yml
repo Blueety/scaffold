@@ -50,7 +50,7 @@ jobs:
           for f in $(grep -rl '{{PROJECT_NAME}}' tpl_norm); do
             sed 's/{{PROJECT_NAME}}/probe-app/g' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
           done
-          diff -r -x src -x .git tpl_norm probe-app
+          diff -r -x src -x .git -x .scaffold-version tpl_norm probe-app
           echo "templates/ 与 init.sh 产物一致"
 
       # 这一组没有 PowerShell，name-test 会打印「跳过」并返回 0 —— 这条路也要走一遍，
@@ -82,7 +82,7 @@ jobs:
           for f in $(grep -rl '{{PROJECT_NAME}}' tpl_norm); do
             sed 's/{{PROJECT_NAME}}/probe-app/g' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
           done
-          diff -r -x src -x .git tpl_norm probe-app
+          diff -r -x src -x .git -x .scaffold-version tpl_norm probe-app
 
       # 失败即这一步失败（不吞退出码）：闸门在 macOS 上跑不起来就是这次改动的回归。
       - name: 闸门在新项目里能跑（用系统 sh，即 bash 3.2）

@@ -129,6 +129,9 @@ function Get-RelativeTree([string]$Root) {
     foreach ($item in @(Get-ChildItem -LiteralPath $Root -Recurse -Force)) {
         $rel = $item.FullName.Substring($prefix.Length).TrimStart('\', '/') -replace '\\', '/'
         if ($rel -eq '.git' -or $rel.StartsWith('.git/')) { continue }
+        # Generated at init time, not shipped in templates/: it carries the scaffold
+        # commit, so it is not part of the documented tree and cannot be in it.
+        if ($rel -eq '.scaffold-version') { continue }
         if ($item.PSIsContainer) { [void]$dirs.Add($rel) } else { [void]$files.Add($rel) }
     }
     return @{ Files = $files; Dirs = $dirs }

@@ -59,10 +59,10 @@ bash scripts/scaffold-update.sh ../my-project-name --write   # 真的写
 | 来源 | 怎么来的 |
 |---|---|
 | `--from <sha>` | 你直接指定 |
-| `.scaffold-version` 的 `commit=` | 上次更新成功后写入 |
+| `.scaffold-version` 的 `commit=` | 生成时写入（`init` 记下当时的脚手架提交）；之后每次更新成功都会重写 |
 | 按内容比对 | 拿项目文件对脚手架历史，挑最像的版本，报一致率 |
 
-第三条是给**这个功能出现之前**生成的项目用的自举路径。一致率 < 80% 时**不合并**（退出码 2）：挑错版本会把「模板演进」和「本地改写」混成同一批冲突，比不合并危险得多。三条出路：
+第三条是给**这个功能出现之前**生成的项目用的自举路径（以及用拷贝分发、没有 git 历史的脚手架）：`init` 发现 `templates/` 有未提交改动时记 `baseline_source=generated-dirty`、发现根本没有 `.git` 时记 `copy`，两种情况都会落到这条按内容比对的路径。一致率 < 80% 时**不合并**（退出码 2）：挑错版本会把「模板演进」和「本地改写」混成同一批冲突，比不合并危险得多。三条出路：
 
 ```bash
 bash scripts/scaffold-update.sh ../p --from <sha>            # 知道就指定
