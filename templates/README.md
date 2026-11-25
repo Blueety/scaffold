@@ -74,6 +74,7 @@ scripts/              闸门检查器（check-gates.sh + check-gates.awk）
 - [架构说明](docs/architecture.md)
 - [命令说明](docs/commands.md)
 - [易错点](docs/pitfalls.md)
+- [缺陷基线](docs/defect-baseline.md)
 - [决策记录](docs/adr/README.md)
 - [任务分级](docs/agents/任务分级.md)
 - [架构师角色](docs/agents/架构师.md)

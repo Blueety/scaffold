@@ -32,6 +32,7 @@ my-project-name/
 │   ├── architecture.md    # 架构说明（活文档：模块/接口/数据模型/数据流）
 │   ├── commands.md        # 命令说明
 │   ├── pitfalls.md        # 易错点记录
+│   ├── defect-baseline.md  # 缺陷判据基线（可选，按语言摘编）
 │   ├── adr/
 │   │   └── README.md      # 决策记录规范（为什么这么做）
 │   └── agents/

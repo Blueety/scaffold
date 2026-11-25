@@ -33,3 +33,5 @@ mechanism tasks/_template/plan.md
 mechanism tasks/_template/journal.md
 mechanism tasks/_template/review.md
 mechanism tasks/_template/slice.md
+
+content docs/defect-baseline.md

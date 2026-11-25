@@ -394,7 +394,7 @@ Agent 应该输出一个计划。检查：
 
 - `docs/agents/执行者.md`（它按什么规范干）
 - `tasks/<日期>-<简述>/prd.md` 和 `plan.md`
-- 要当规范读的活文档：`AGENTS.md`、`docs/architecture.md`、`docs/commands.md`、`CONTEXT.md`、`docs/pitfalls.md`
+- 要当规范读的活文档：`AGENTS.md`、`docs/architecture.md`、`docs/commands.md`、`CONTEXT.md`、`docs/pitfalls.md`、`docs/defect-baseline.md`（有内容时）
 
 **不要给它规划过程的对话，也不要解释「我当时为什么这么定」**——给了，它继承规划时的结论，`plan.md` 又变成摆设。计划没写清楚的地方是计划的缺陷：回到 3.4 补计划，不要靠嘴补。
 
@@ -470,7 +470,7 @@ git add -A
 git diff --cached <固定点>
 ```
 
-**把这几样给一个全新的子 agent**，按 `skills/pre-review/SKILL.md` 的清单**给全**：`prd.md`、`plan.md`、上面那条 diff、`AGENTS.md`、`docs/architecture.md`、`docs/pitfalls.md`、`docs/commands.md`、`CONTEXT.md`、既有测试、以及改动文件清单（`git diff --cached --stat`）。少给一件，它就会把「我没看到」误报成「没问题」。
+**把这几样给一个全新的子 agent**，按 `skills/pre-review/SKILL.md` 的清单**给全**：`prd.md`、`plan.md`、上面那条 diff、`AGENTS.md`、`docs/architecture.md`、`docs/pitfalls.md`、`docs/commands.md`、`CONTEXT.md`、`docs/defect-baseline.md`（有内容时）、既有测试、以及改动文件清单（`git diff --cached --stat`）。少给一件，它就会把「我没看到」误报成「没问题」。
 
 **不要给它主线程的会话历史，也不要解释「我为什么这么改」**——给了，它就继承了主线程的结论，那只是换个地方自我确认。
 
