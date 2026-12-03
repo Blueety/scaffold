@@ -904,29 +904,59 @@ declared_module_paths() {
 #   - 空目录 git 根本不跟踪，声明它会被规则 1 判「声明了却不存在」，
 #     不声明又违反规则 2 —— 两头堵死。它本来也不是模块。
 # 点目录和被 .gitignore 命中的不算：src/.cache 既进不了提交，也不该进模块表。
+# 输出已按 norm_path 的规则归一（规则 2 直接拿它比，不再逐个归一）。
+# $3 = 归一后的模块根，$4 = 1 表示 Windows 大小写折叠。
+#
+# 为什么批量：以前每个子目录起一次 `git ls-files`（还靠 `head -n 1` 截断），
+# 每次都要扫一遍索引；MSYS 上单次 fork 约 40 ms，210 个目录实测 16 s，而表里
+# 只写宽路径时这些结果全被覆盖判定吃掉——纯空转。现在一次 find + 一次 ls-files。
 arch_module_dirs() {
-    local staged="$1" root="$2" d files
-    while IFS= read -r d; do
-        [ -n "$d" ] || continue
-        case "${d##*/}" in .*) continue ;; esac        # 点目录不是模块
-        # 只算「clone 之后还会在」的目录：里面有 git 跟踪的、或者会被跟踪的
-        # （未跟踪且没被 .gitignore 命中）文件。三类目录不算，它们声明不了：
-        #   - 空目录：git 不跟踪空目录
-        #   - 只装着被 ignore 的文件的目录（`src/logs/` 下只有 *.log）
-        #   - 只含空子目录的目录
-        # 声明它们会在 clone 里变成「声明了却不存在」，不声明又违反规则 2，两头堵死。
-        # 目录列表来自 cwd（暂存模式是索引物化出的临时树），但「有没有内容」必须问
-        # 真正的仓库：临时树不是 git 仓库，在那儿跑 git 会失败并静默返回空。
-        if [ "$staged" -eq 1 ]; then
-            files="$(git -C "$root" -c core.quotepath=false ls-files -c -- "$d" 2>/dev/null | head -n 1)"
-        else
-            files="$(git -C "$root" -c core.quotepath=false ls-files -co --exclude-standard -- "$d" 2>/dev/null | head -n 1)"
-        fi
-        [ -n "$files" ] && printf '%s\n' "$d"
-    done < "$({
-        [ -d "$MODULE_ROOT" ] || exit 0
-        find "$MODULE_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -u
-    } | feed)"
+    local staged="$1" root="$2" mr="$3" fold="$4" t
+    [ -d "$MODULE_ROOT" ] || return 0
+    t="$(mktemp -d "$GATES_TMP/arch.XXXXXX")" || return 1
+    # 目录清单：只列一次、只归一次。sed 脚本与 norm_path 逐条对应
+    # （反斜杠、反复剥离前导 `./`、压连续斜杠、去掉中间的 `/./`、去尾斜杠）。
+    find "$MODULE_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null \
+        | sed -e 's|\\|/|g' -e ':a' -e 's|^\./||' -e 'ta' \
+              -e 's|//*|/|g' -e 's|/\./|/|g' -e 's|/$||' \
+        | LC_ALL=C sort -u > "$t/dirs"
+    if [ "$fold" -eq 1 ]; then
+        tr 'A-Z' 'a-z' < "$t/dirs" > "$t/folded" && mv "$t/folded" "$t/dirs"
+    fi
+    # 「有没有内容」一次问完。不算的目录与旧实现一致：
+    #   - 空目录 / 只含空子目录：git 不跟踪空目录，clone 之后它就不在
+    #   - 只装着被 ignore 的文件的目录（`src/logs/` 下只有 *.log）
+    #   - 符号链接：find -type d 不列它，交集里自然没有
+    # 子模块算：find 列出目录，ls-files 列出 gitlink 路径 `mr/name`（没有后续斜杠），
+    # 交集里有它 —— 与旧实现一致。
+    # 目录列表来自 cwd（暂存模式是索引物化出的临时树），但「有没有内容」必须问
+    # 真正的仓库：临时树不是 git 仓库，在那儿跑 git 会失败并静默返回空。
+    if [ "$staged" -eq 1 ]; then
+        git -C "$root" -c core.quotepath=false ls-files -c -- "$MODULE_ROOT" 2>/dev/null > "$t/files" || :
+    else
+        git -C "$root" -c core.quotepath=false ls-files -co --exclude-standard -- "$MODULE_ROOT" 2>/dev/null > "$t/files" || :
+    fi
+    # 交集在 awk 里做：`find` 给真实存在的直接子目录，`ls-files` 给有内容的路径。
+    # `mr` 为空或 `.` 时没有前缀可切，直接取第一段（模块根本身就是仓库根）。
+    awk -v mr="$mr" -v fold="$fold" -v dfile="$t/dirs" '
+        FILENAME == dfile { want[$0] = 1; next }
+        {
+            p = $0
+            if (fold) p = tolower(p)
+            pre = (mr == "" || mr == ".") ? "" : mr "/"
+            if (pre == "") { rest = p }
+            else {
+                if (index(p, pre) != 1) next
+                rest = substr(p, length(pre) + 1)
+            }
+            i = index(rest, "/")
+            seg = (i ? substr(rest, 1, i - 1) : rest)
+            if (seg == "" || substr(seg, 1, 1) == ".") next
+            d = (mr == "" || mr == ".") ? seg : mr "/" seg
+            if (d in want) have[d] = 1
+        }
+        END { for (d in have) print d }' "$t/dirs" "$t/files" | LC_ALL=C sort -u
+    rm -rf "$t"
 }
 
 arch_path_exists() { [ -e "$1/$2" ]; }
@@ -1011,19 +1041,34 @@ check_architecture() {
             || fail "docs/architecture.md 声明了模块「$p」，但它不存在"
     done
 
-    # 规则 2：$MODULE_ROOT 下的直接子目录必须被某个声明覆盖
-    local d covered q dn
-    while IFS= read -r d; do
-        [ -n "$d" ] || continue
-        covered=0
-        dn="$(norm_path "$d")"
-        for q in ${decl_norm[@]+"${decl_norm[@]}"}; do
-            case "$q/" in "$dn/"*) covered=1; break ;; esac
-            case "$dn/" in "$q/"*) covered=1; break ;; esac
-        done
-        [ "$covered" -eq 1 ] \
-            || fail "「$d」是 $MODULE_ROOT 下的模块目录，但 docs/architecture.md 的模块表里没有它"
-    done < "$(arch_module_dirs "$staged" "$root" | feed)"
+    # 规则 2：$MODULE_ROOT 下的直接子目录必须被某个声明覆盖。
+    #
+    # 宽声明（表里写了模块根本身或它的祖先）时这条**恒真**：每个子目录都以
+    # `$mr_norm/` 开头，一定落在声明路径之下。不短路的话，每个子目录还要一次
+    # `git ls-files` 加一次归一化——25k 文件 / 210 个目录实测 67 s，全是空转。
+    # 声明写成 `.` 时不算宽：规则 1 的豁免不认它，旧实现的覆盖判定也不认，
+    # 短路会让这条检查从「报」变成「不报」。
+    local wide=0
+    for p in ${decl_norm[@]+"${decl_norm[@]}"}; do
+        [ -n "$p" ] || continue
+        [ "$p" = "." ] && continue
+        case "$mr_norm/" in "$p/"*) wide=1; break ;; esac
+    done
+
+    if [ "$wide" -eq 0 ]; then
+        local d covered q
+        # arch_module_dirs 的输出已按 norm_path 归一，这里不再逐个归一。
+        while IFS= read -r d; do
+            [ -n "$d" ] || continue
+            covered=0
+            for q in ${decl_norm[@]+"${decl_norm[@]}"}; do
+                case "$q/" in "$d/"*) covered=1; break ;; esac
+                case "$d/" in "$q/"*) covered=1; break ;; esac
+            done
+            [ "$covered" -eq 1 ] \
+                || fail "「$d」是 $MODULE_ROOT 下的模块目录，但 docs/architecture.md 的模块表里没有它"
+        done < "$(arch_module_dirs "$staged" "$root" "$mr_norm" "$fold" | feed)"
+    fi
 
     # 提示（不是失败）：表里全是宽声明时，规则 2 永远不触发——新增模块目录不会被检查。
     # 只在全量自查时报；--staged 每次提交都跑，不适合反复提示。
@@ -1051,7 +1096,7 @@ verify_materialized() {
     local root="$1" tree="$2" mode sha path gitdir
     local -a paths=() shas=()
     local -a missing=() present=() present_sha=()
-    local line
+    local line has_nl=0
 
     # 用 `-z` 读：没有它，含空格/引号/换行的路径会被 C-quote 成 `"a b"` 这类字符串，
     # 在物化树里当然找不到，于是每次 --staged 都 exit 2（POSIX 上合法文件名）。
@@ -1066,6 +1111,13 @@ verify_materialized() {
             160000) continue ;;                        # 子模块：没有 blob 可比
             120000) continue ;;                        # 符号链接：内容不在文件里，-f 判不了
         esac
+        case "$path" in
+            # `hash-object --stdin-paths` 按**行**读输入：含换行的合法 POSIX 文件名
+            # 会被拆成两行，数量对不上就整次中止。这里先记下来，下面的存在性核对
+            # 退回逐条判，并给出提示。
+            *'
+'*) has_nl=1 ;;
+        esac
         paths+=("$path"); shas+=("$sha")
     done < "$(git -C "$root" ls-files -s -z 2>/dev/null | feed)"
 
@@ -1074,19 +1126,37 @@ verify_materialized() {
 
     # (1) 存在性：checkout-index 会跳过 skip-worktree（稀疏检出正是靠这个位），
     # 被跳过的 plan.md / 任务目录会从视野里整个消失，而提交照进。
-    for ((i = 0; i < n; i++)); do
-        case "${paths[i]}" in
-            # `hash-object --stdin-paths` 按**行**读输入：含换行的合法 POSIX 文件名
-            # 会被拆成两行，数量对不上就整次中止。这种文件极罕见，跳过并留提示。
-            *'
-'*) note "路径含换行，跳过内容核对：${paths[i]}"; continue ;;
-        esac
-        if [ -f "$tree/${paths[i]}" ]; then
-            present+=("${paths[i]}"); present_sha+=("${shas[i]}")
-        else
-            missing+=("${paths[i]}")
+    #
+    # 批量比对：逐文件 `[ -f ]` 在 25k 文件上实测 13 s（bash 内建也要 0.5 ms/次），
+    # `printf` + `find` + `sort` + `comm` 几个进程就够。含换行的路径没法按行比较，
+    # 出现时退回逐条判（`hash-object --stdin-paths` 本来就按行读、要跳过它们）。
+    if [ "$has_nl" -eq 0 ]; then
+        printf '%s\n' "${paths[@]}" | LC_ALL=C sort > "$GATES_TMP/exist.want"
+        ( cd "$tree" && find . -type f -print 2>/dev/null | sed 's|^\./||' | LC_ALL=C sort ) \
+            > "$GATES_TMP/exist.have"
+        while IFS= read -r line; do
+            [ -n "$line" ] && missing+=("$line")
+        done < "$(LC_ALL=C comm -23 "$GATES_TMP/exist.want" "$GATES_TMP/exist.have" | feed)"
+        if [ "${#missing[@]}" -eq 0 ]; then
+            present=("${paths[@]}"); present_sha=("${shas[@]}")
         fi
-    done
+    fi
+    if [ "$has_nl" -eq 1 ] || [ "${#missing[@]}" -gt 0 ]; then
+        # 慢路径：只在「批量比出了缺失」或「路径含换行」时走。三个数组都重建，
+        # 免得和批量那一步的结果叠加。
+        missing=(); present=(); present_sha=()
+        for ((i = 0; i < n; i++)); do
+            case "${paths[i]}" in
+                *'
+'*) note "路径含换行，跳过内容核对：${paths[i]}"; continue ;;
+            esac
+            if [ -f "$tree/${paths[i]}" ]; then
+                present+=("${paths[i]}"); present_sha+=("${shas[i]}")
+            else
+                missing+=("${paths[i]}")
+            fi
+        done
+    fi
 
     # (2) 内容：**必须**核对。checkout-index 会套 smudge 过滤器（实测：索引 blob 是
     # `AAA`，物化出来可以是 `BBB`），于是检查器看到的是被洗白的 plan / review /
