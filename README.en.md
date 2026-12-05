@@ -27,7 +27,7 @@ rely on the model complying; here the rules are **executable checks** — a hook
 instead of reminding the model once more.
 
 This scaffold ships exactly that. What it generates is markdown and plain POSIX sh: project
-rules and role prompts, seven process skills, five task templates, a gate checker
+rules and role prompts, eight process skills, five task templates, a gate checker
 (`check-gates.sh` + `.awk`), and three git hooks. No language, framework, or dependency — you
 bring the stack, the skeleton only fixes **how the AI is expected to work**.
 

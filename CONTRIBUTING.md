@@ -54,6 +54,8 @@ my-project-name/
     │   └── SKILL.md       # 提交前双轴审查
     ├── receiving-review/
     │   └── SKILL.md       # 处理审查意见（防表演式附和 / 盲从）
+    ├── repo-audit/
+    │   └── SKILL.md       # 全仓代码质量审计（bug / 安全 / 负载 / 缺测试 / 可删减）
     ├── self-audit/
     │   └── SKILL.md       # 一致性走查（活文档 vs 现实）
     ├── refactor/

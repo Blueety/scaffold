@@ -592,6 +592,7 @@ rm -rf -- "${TMPDIR:-/tmp}/<项目名>/<任务目录名>/work"
 6. commit → 记录经验（pitfalls / ADR）→ 写 journal.md
 7. 到了走查触发条件就做一次（T3 任务结束 / 每 10 个任务 / 你说「查一下」）：
    按 skills/self-audit/SKILL.md 逐条实跑活文档，产出不一致清单 → 结论写回 journal.md
+   同一窗口再按 skills/repo-audit/SKILL.md 做一次全仓代码质量审计——两轮分开跑，报告默认只留在对话里
 ```
 
 ### 无人值守 / 自动循环
