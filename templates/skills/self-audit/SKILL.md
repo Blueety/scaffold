@@ -19,7 +19,7 @@ description: 一致性走查——逐条核对活文档写的东西和仓库现�
 
 ## 走查什么
 
-**只查活文档**（`AGENTS.md` / `CONTEXT.md` / `docs/architecture.md` / `docs/commands.md` / `docs/pitfalls.md`）。快照文档（`prd` / `plan` / `journal` / `review` / `research` / 切片）过期不是缺陷，不要去「修」。
+**只查活文档**（`AGENTS.md` / `CONTEXT.md` / `docs/architecture.md` / `docs/commands.md` / `docs/pitfalls.md`）。快照文档（`prd` / `plan` / `journal` / `review` / `research` / 切片）过期不是缺陷，不要去「修」。唯一的例外是第 10 项：代码里的 `shortcut:` 标记同样会悄悄过期，而且能机器列出来。
 
 逐条**实跑**，不要读一遍觉得「应该没问题」：
 
@@ -100,6 +100,18 @@ grep -rn "不接受" tasks/*/review.md tasks/_archive/*/review.md 2>/dev/null
 - 同一判据被「不接受」两次以上 → 要么审查者在误用（把该判据的「何时不报」补进 `docs/defect-baseline.md`），要么被审查方的反证站不住（那是表演式拒绝，指出来）
 - 「不接受」里带证据的条目应该越来越少；它长期偏高，说明 Standards 轴在报读不出触发条件的东西
 - 这一条不改代码，只改**判据或反证**，让下一轮少一次往返
+
+### 10. `shortcut:` 债务账本
+
+有意留下的简化都标了天花板与升级触发。列出来，逐条问「触发到了没有」：
+
+```bash
+bash scripts/check-gates.sh --debt
+```
+
+- **触发了** → 当独立任务修掉，不要在走查里顺手改
+- **还成立** → 在 journal 里记一笔这次确认过的日期（账本没有「最后确认」字段，别为它加）
+- **格式不完整**（缺天花板 / 缺升级触发）→ 提交时闸门会拦；账本里出现说明它还没通过一次提交（或钩子没跑），先修格式
 
 ## 产出
 

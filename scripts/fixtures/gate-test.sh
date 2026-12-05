@@ -783,6 +783,46 @@ has "docs/nope.md" "$out" "带 #锚点 的断链要报"
 has "docs/nope2.md" "$out" "带链接标题的断链要报"
 has "docs/nope4.md" "$out" "带查询串的断链要报"
 
+sec "G-debt: shortcut 债务标记"
+echo "== G-debt: shortcut 债务标记 =="
+P="$TMP/debt"; new_project "$P" || { echo "建项目失败"; exit 2; }
+mkdir -p "$P/src"
+printf 'x = 1  # shortcut: 只支持 ASCII 键, 一旦出现非 ASCII 键就改实现\n' > "$P/src/ok.py"
+printf 'x = 1  # shortcut: 只支持 ASCII 键，一旦出现非 ASCII 键就改实现\n' > "$P/src/ok-cn.py"
+out="$(staged_run)"
+not "债务标记" "$out" "合规的 shortcut（半角逗号 + 升级触发）不报"
+not "ok-cn.py" "$out" "全角逗号也认"
+
+printf 'x = 1  # shortcut: 只支持 ASCII 键\n' > "$P/src/nocomma.py"
+out="$(staged_run)"
+has "nocomma.py" "$out" "没有升级触发的 shortcut 要拦"
+has "shortcut: 要写成" "$out" "报错给出唯一写法"
+
+printf 'x = 1  # shortcut: , 一旦出现非 ASCII 键就改实现\n' > "$P/src/nocap.py"
+out="$(staged_run)"
+has "nocap.py" "$out" "天花板为空的 shortcut 要拦"
+
+printf 'x = 1  # shortcut: 只支持 ASCII 键,   \n' > "$P/src/noup.py"
+out="$(staged_run)"
+has "noup.py" "$out" "升级触发只有空白要拦"
+
+out="$( cd "$P" && "$B" scripts/check-gates.sh --debt 2>&1 )"
+has "格式不完整" "$out" "账本标出格式不完整的条目"
+
+rm "$P/src/nocomma.py" "$P/src/nocap.py" "$P/src/noup.py"
+printf '\n# shortcut: 文档里谈论约定, 不算代码\n' >> "$P/AGENTS.md"
+printf '# gate-debt: mentions-marker\n# shortcut: 这个文件在讨论标记本身\n' > "$P/scripts/talk-debt.sh"
+out="$(staged_run)"
+not "AGENTS.md" "$out" ".md 不参与债务扫描"
+not "talk-debt.sh" "$out" "首行声明 mentions-marker 的文件豁免"
+
+out="$( cd "$P" && "$B" scripts/check-gates.sh --debt 2>&1 )"; rc=$?
+[ "$rc" -eq 0 ] && ok "--debt 只报告，退出码为 0" || no "--debt 的退出码是 $rc"
+has "ok.py" "$out" "账本列出标记"
+has "ceiling:" "$out" "账本写出天花板"
+has "upgrade:" "$out" "账本写出升级触发"
+not "talk-debt.sh" "$out" "账本不列豁免文件"
+
 sec "G-extra: 复核抓到的假阴性 / 假阳性"
 echo "== G-extra: 复核抓到的假阴性 / 假阳性 =="
 

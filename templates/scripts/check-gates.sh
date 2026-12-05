@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# gate-debt: mentions-marker
 #
 # >>> usage
 # 闸门检查器 —— 把「能机器判定的闸门」变成可执行检查。
@@ -8,6 +9,7 @@
 #   scripts/check-gates.sh --staged        检查索引内容（= 这次提交后的仓库状态；
 #                                          任务目录只挑这次改动涉及的，pre-commit 钩子用）
 #   scripts/check-gates.sh tasks/2026-08-04-add-login [...]
+#   scripts/check-gates.sh --debt          列出全部 shortcut: 债务标记（只报告，不改代码）
 #
 # 覆盖：
 #   - 闸门 B：非 .md 文件里没有 [DEBUG- 残留（大小写不敏感；.md 是文档，会引用这个约定）。
@@ -16,6 +18,11 @@
 #              唯一豁免（文件级）：第一行精确等于 `# gate-b: mentions-marker`
 #              的文件整体不报——由文件自己声明「本文在谈论这个标记」；
 #              首行是 shebang 的可执行脚本看第二行。
+#   - 债务标记：非 .md 文件的注释里出现 `shortcut:` 时，必须写成
+#              `shortcut: <天花板>, <升级触发>`（半角或全角逗号都认）。
+#              缺逗号、天花板为空、升级触发为空 → 违规。
+#              豁免同闸门 B：首行（shebang 则第二行）精确写 `# gate-debt: mentions-marker`。
+#              触发条件是否合理机器判不了，留给 `--debt` 账本和人。
 #   机器字段只有一个写法：文件第一行的 `<!-- gate` 头块，块内一行一键 `键: 值`
 #   （半角冒号 + 一个空格，键固定 ASCII）。块内写歪（全角冒号、大小写变体、多余文字、
 #   不认识的键）一律报违规并给出正确写法；`键:` 后面留空 = 还没填。散文区里写这些
@@ -114,6 +121,8 @@ violations=0
 # 闸门 B 的文件级豁免声明。只有这一种写法（ASCII、行尾不许多余空白）：
 # 声明在允许写注释的位置的第一行——首行是 shebang 的脚本看第二行。
 GATE_B_DECL='# gate-b: mentions-marker'
+# 债务标记的豁免声明，规则同上：首行（shebang 则第二行）精确等于这行。
+DEBT_DECL='# gate-debt: mentions-marker'
 # 行尾 CR。判定必须与平台无关：MSYS 的工具在文本模式下替我们吞掉 CR，
 # Linux / macOS 不吞。
 CR=$'\r'
@@ -276,6 +285,129 @@ EOF
         done
         violations=$((violations + $(printf '%s\n' "$hits" | wc -l)))
     fi
+}
+
+# 从 stdin 读 git grep 的 `path:line:content`，滤掉首行声明豁免的文件。
+# 闸门与账本共用——两份实现正是「账本把豁免文件也列出来」的来源。
+debt_filter_exempt() {
+    local staged="$1" root="$2" f first second files excl="|" all
+    all="$(cat)"
+    [ -n "$all" ] || return 0
+    files="$(printf '%s\n' "$all" | LC_ALL=C awk '
+        { if (match($0, /:[0-9]+:/)) print substr($0, 1, RSTART - 1) }' | sort -u)"
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        first=""; second=""
+        if [ "$staged" -eq 1 ]; then
+            { IFS= read -r first; IFS= read -r second; } \
+                < "$(git -C "$root" show ":$f" 2>/dev/null | feed)" || :
+        elif [ -r "$root/$f" ]; then
+            { IFS= read -r first; IFS= read -r second; } < "$root/$f" 2>/dev/null || :
+        elif [ -r "$f" ]; then
+            { IFS= read -r first; IFS= read -r second; } < "$f" 2>/dev/null || :
+        fi
+        first="${first%$CR}"; second="${second%$CR}"
+        if [ "$first" = "$DEBT_DECL" ]; then
+            excl="$excl$f|"
+        else
+            case "$first" in
+                '#!'*) [ "$second" = "$DEBT_DECL" ] && excl="$excl$f|" ;;
+            esac
+        fi
+    done <<EOF
+$files
+EOF
+    if [ "$excl" = "|" ]; then
+        printf '%s\n' "$all"
+        return 0
+    fi
+    printf '%s\n' "$all" | EXEMPT="$excl" LC_ALL=C awk '
+        { if (match($0, /:[0-9]+:/) && index(ENVIRON["EXEMPT"], "|" substr($0, 1, RSTART - 1) "|")) next
+          print }'
+}
+
+# 债务标记：有意留下的简化必须写清天花板与升级触发。
+# 约定（生成项目的 `AGENTS.md` 的 Working Rules）：注释里写
+#   shortcut: <天花板>, <升级触发>
+# 硬检查只判格式：没有逗号、天花板为空、升级触发为空 → 违规。内容是否真该升级
+# 由 `--debt` 账本 + 人判断——机器判不了「以后」算不算触发条件。
+# 注释前缀认一小组：`#` `//` `/*` `*` `--` `;` `%` `<!--`；要求标记紧跟前缀
+# （允许空白），所以 `// keyboard shortcut: ...` 这种散文不会命中。`.md` 不扫。
+check_debt() {
+    local staged="$1" root="$2" hits rest ceil up line
+    local -a pat=(-E -e '(^|[[:space:]])(#|//|/[*]|[*]|--|;|%|<!--)[[:space:]]*shortcut:')
+    local -a skip=(':(exclude,icase)*.md' ':(exclude)node_modules/*' ':(exclude)*/node_modules/*')
+    if [ "$staged" -eq 1 ]; then
+        hits="$(git -C "$root" grep -n --cached "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
+    elif git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+        hits="$(git -C "$root" grep --untracked --exclude-standard -n "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
+    else
+        return 0
+    fi
+    [ -n "$hits" ] || return 0
+
+    hits="$(printf '%s\n' "$hits" | debt_filter_exempt "$staged" "$root")"
+    [ -n "$hits" ] || return 0
+
+    local out=""
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        rest="${line#*shortcut:}"
+        case "$rest" in
+            *,*) ceil="${rest%%,*}"; up="${rest#*,}" ;;
+            *，*) ceil="${rest%%，*}"; up="${rest#*，}" ;;
+            *) out="$out$line"$'\n'; continue ;;
+        esac
+        case "$ceil" in *[![:space:]]*) ;; *) out="$out$line"$'\n'; continue ;; esac
+        case "$up" in *[![:space:]]*) ;; *) out="$out$line"$'\n'; continue ;; esac
+    done <<EOF
+$hits
+EOF
+    [ -n "$out" ] || return 0
+    local n=0
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        printf '  [x] 债务标记: %s —— shortcut: 要写成「<天花板>, <升级触发>」\n' "$line"
+        n=$((n + 1))
+    done <<< "$out"
+    violations=$((violations + n))
+}
+
+# --debt：把全部 shortcut 标记列成账本。只报告，不改代码、不影响退出码。
+debt_ledger() {
+    local root="$1" hits
+    if ! git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+        printf '不是 git 仓库，无法列出债务标记。\n' >&2
+        return 2
+    fi
+    local -a pat=(-E -e '(^|[[:space:]])(#|//|/[*]|[*]|--|;|%|<!--)[[:space:]]*shortcut:')
+    local -a skip=(':(exclude,icase)*.md' ':(exclude)node_modules/*' ':(exclude)*/node_modules/*')
+    hits="$(git -C "$root" grep --untracked --exclude-standard -n "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
+    hits="$(printf '%s\n' "$hits" | debt_filter_exempt 0 "$root")"
+    if [ -z "$hits" ]; then
+        printf 'No shortcut debt. Clean ledger.\n'
+        return 0
+    fi
+    printf 'shortcut 债务账本（%s）\n\n' "$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)"
+    printf '%s\n' "$hits" | LC_ALL=C awk '
+        function trim(s) { gsub(/^[ \t]+/, "", s); gsub(/[ \t]+$/, "", s); return s }
+        {
+            if (!match($0, /:[0-9]+:/)) next
+            file = substr($0, 1, RSTART - 1)
+            num  = substr($0, RSTART + 1, RLENGTH - 2)
+            rest = substr($0, RSTART + RLENGTH)
+            sub(/^.*shortcut:[ \t]*/, "", rest)
+            i = index(rest, ","); j = index(rest, "，")
+            if (i && (!j || i < j)) { c = substr(rest, 1, i - 1); u = substr(rest, i + 1) }
+            else if (j)             { c = substr(rest, 1, j - 1); u = substr(rest, j + 3) }
+            else                    { c = rest; u = "" }
+            c = trim(c); u = trim(u)
+            if (c == "" || u == "") bad++
+            n++
+            printf "%s:%s  ceiling: %s | upgrade: %s\n", file, num, c, u
+        }
+        END { printf "\n共 %d 条；格式不完整 %d 条（提交时会被闸门拦下）。\n", n, bad }'
+    return 0
 }
 
 # 把 awk 的输出原样打印，并把行数计进 violations。
@@ -1214,11 +1346,13 @@ verify_materialized() {
 
 main() {
     local staged=0
+    local debt_only=0
     local task_args=()
 
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --staged) staged=1 ;;
+            --debt) debt_only=1 ;;
             -h|--help) usage; exit 0 ;;
             --) shift; break ;;
             -*) printf '未知选项: %s\n' "$1" >&2; exit 2 ;;
@@ -1236,6 +1370,12 @@ main() {
     # git 给的是 `D:/…`，bash 的 pwd 给的是 `/d/…` —— 两种写法不能直接比前缀。
     # 统一成 bash 的写法，下面把点名路径折成仓库相对路径时才不会漏。
     root_pwd="$(cd "$root" && pwd)"
+
+    if [ "$debt_only" -eq 1 ]; then
+        [ "$staged" -eq 1 ] && { printf '%s\n' '--debt 与 --staged 不能同时用（账本看工作区）。' >&2; exit 2; }
+        debt_ledger "$root"
+        exit $?
+    fi
 
     # 判定逻辑在 check-gates.awk，与本脚本同目录。脚本自身始终取工作区版本
     # （钩子调的也是工作区的 scripts/check-gates.sh），所以要在 cd 进临时树之前解析。
@@ -1285,6 +1425,9 @@ main() {
 
     # 闸门 B：残留扫描。--staged 查索引，全量查工作区
     check_gate_b "$staged" "$root"
+
+    # 债务标记：有意留下的简化必须有升级触发。两种模式都跑
+    check_debt "$staged" "$root"
 
     # 架构：模块表 vs 实际目录。仓库状态不变量，两种模式都跑
     check_architecture "$staged" "$root"

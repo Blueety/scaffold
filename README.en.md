@@ -62,8 +62,10 @@ and field named; fill it in, commit again, it passes.
 Other checks that run at the same moment: `journal.md` verification results must contain actual
 content and may not say "should work"; every reminder in `journal.md` must name where it went
 (`docs` / `adr` / `memory` / `journal`); `docs/architecture.md`'s module table must match the real
-`src/` directories in both directions; `[DEBUG-` leftovers are refused; and a change touching
-four or more files under `src/` without a declared size tier is refused as under-reporting.
+`src/` directories in both directions; `[DEBUG-` leftovers are refused; a `shortcut:` marker
+without both a ceiling and an upgrade trigger (a deliberate simplification with no stated plan
+to pay it back) is refused; and a change touching four or more files under `src/` without a
+declared size tier is refused as under-reporting.
 
 Before any of that, the expensive gate is human: a bug fix is not allowed to start forming a
 root-cause hypothesis until there is **one command that has actually gone red for this bug**.

@@ -448,6 +448,7 @@ harness 没有子 agent 能力时，退回到「你开一个新会话，把 3.5b
 1. grep [DEBUG- 没有残留（有意保留谈论标记的文件，第一行必须精确声明 `# gate-b: mentions-marker`；首行是 shebang 的脚本写在第二行）
 2. 一次性原型 / 临时脚本不在项目里——按 `AGENTS.md` 的生效口径摆放（默认系统临时目录 `${TMPDIR:-/tmp}`），项目内没有可删的一次性脚本
 3. 如果新建了文件却只是为了调试，已经清掉
+4. `shortcut:` 标记都有升级触发（`bash scripts/check-gates.sh --debt` 能列出账本；提交时闸门自动查格式）
 ```
 
 ### Step 3.8: 审 diff
