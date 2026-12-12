@@ -216,6 +216,41 @@ printf '| c | `src/c/d/one.sh` + `two.sh` | 相对段 |\n' >> "$P/docs/architect
 out="$(run_staged "$P")"
 not "但它不存在" "$out" "相对段 two.sh 解析到 src/c/d/two.sh"
 
+sec "G-arch-4: POSIX 特殊文件名下的模块归属"
+echo "== G-arch-4: POSIX 特殊文件名下的模块归属 =="
+# `git ls-files` 不带 `-z` 会把含制表符的路径 C-quote 成 `"src/main/a\tb.txt"`，
+# 前缀匹配失配后 src/main 从「有内容」里消失，模块表漏掉它也不报——规则 2 假绿。
+# 不能只按平台跳过：Git Bash（Windows）会接受制表符但把它落成 U+2009，git 也就
+# 不做 C-quote，用例变成假绿。先造名字，再看 `git ls-files` 是否真的把它引号化了；
+# 没有引号化就说明这条路径在这个平台上测不到那个 bug，明确 skip。
+P="$TMP/ga4"; new_project "$P" || { echo "建项目失败"; exit 2; }
+mkdir -p "$P/src/a" "$P/src/main"
+printf 'x\n' > "$P/src/a/x.sh"
+tab="$P/src/main/a$(printf '\t')b.txt"
+quoted=0
+if printf 'x\n' > "$tab" 2>/dev/null; then
+    ( cd "$P" && git add -A ) >/dev/null 2>&1
+    case "$(git -C "$P" -c core.quotepath=false ls-files -- src/main 2>/dev/null)" in
+        \"*) quoted=1 ;;
+    esac
+fi
+if [ "$quoted" -eq 0 ]; then
+    echo "  skip: 当前文件系统 / git 不产生 C-quote 路径（Windows 文件名不允许制表符），Linux/macOS CI 覆盖"
+else
+    cat > "$P/docs/architecture.md" <<'MD'
+# 架构
+
+## 模块划分
+
+| 模块 | 路径 | 职责 |
+|---|---|---|
+| a | `src/a/x.sh` | 一个文件 |
+MD
+    ( cd "$P" && git add -A ) >/dev/null 2>&1
+    out="$(run_staged "$P")"
+    has "模块表里没有它" "$out" "含制表符的文件名仍算进所在目录（-z）"
+fi
+
 sec "G-doc-1: 机制文件不许再要求「等人确认 seam」"
 echo "== G-doc-1: 机制文件不许再要求「等人确认 seam」 =="
 for f in docs/agents/执行者.md skills/tdd/SKILL.md AGENTS.md README.md tasks/README.md; do
@@ -822,6 +857,16 @@ has "ok.py" "$out" "账本列出标记"
 has "ceiling:" "$out" "账本写出天花板"
 has "upgrade:" "$out" "账本写出升级触发"
 not "talk-debt.sh" "$out" "账本不列豁免文件"
+
+# 二进制文件里的 `shortcut:` 字节序列不是注释：git grep 不带 `-I` 时会输出
+# 「Binary file <path> matches」，既没有行号也不含标记，闸门判成格式违规而账本
+# 按 /:[0-9]+:/ 把它丢掉——同一份内容两个相反结论。
+printf 'head\000tail\n # shortcut: ceiling bytes\n' > "$P/src/img.bin"
+out="$(staged_run)"
+not "债务标记" "$out" "二进制里的 shortcut 字节序列不报格式违规（-I）"
+not "img.bin" "$out" "二进制文件不出现在债务违规里"
+out="$( cd "$P" && "$B" scripts/check-gates.sh --debt 2>&1 )"
+not "img.bin" "$out" "账本也不列二进制文件"
 
 sec "G-extra: 复核抓到的假阴性 / 假阳性"
 echo "== G-extra: 复核抓到的假阴性 / 假阳性 =="

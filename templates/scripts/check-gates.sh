@@ -21,6 +21,9 @@
 #   - 债务标记：非 .md 文件的注释里出现 `shortcut:` 时，必须写成
 #              `shortcut: <天花板>, <升级触发>`（半角或全角逗号都认）。
 #              缺逗号、天花板为空、升级触发为空 → 违规。
+#              二进制文件不扫（`git grep -I`）：`Binary file <path> matches`
+#              不是一条注释，没有行号也判不了格式，混进来只会让闸门与
+#              `--debt` 账本对同一份内容给出相反结论。
 #              豁免同闸门 B：首行（shebang 则第二行）精确写 `# gate-debt: mentions-marker`。
 #              触发条件是否合理机器判不了，留给 `--debt` 账本和人。
 #   机器字段只有一个写法：文件第一行的 `<!-- gate` 头块，块内一行一键 `键: 值`
@@ -338,9 +341,9 @@ check_debt() {
     local -a pat=(-E -e '(^|[[:space:]])(#|//|/[*]|[*]|--|;|%|<!--)[[:space:]]*shortcut:')
     local -a skip=(':(exclude,icase)*.md' ':(exclude)node_modules/*' ':(exclude)*/node_modules/*')
     if [ "$staged" -eq 1 ]; then
-        hits="$(git -C "$root" grep -n --cached "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
+        hits="$(git -C "$root" grep -I -n --cached "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
     elif git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
-        hits="$(git -C "$root" grep --untracked --exclude-standard -n "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
+        hits="$(git -C "$root" grep -I --untracked --exclude-standard -n "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
     else
         return 0
     fi
@@ -382,7 +385,7 @@ debt_ledger() {
     fi
     local -a pat=(-E -e '(^|[[:space:]])(#|//|/[*]|[*]|--|;|%|<!--)[[:space:]]*shortcut:')
     local -a skip=(':(exclude,icase)*.md' ':(exclude)node_modules/*' ':(exclude)*/node_modules/*')
-    hits="$(git -C "$root" grep --untracked --exclude-standard -n "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
+    hits="$(git -C "$root" grep -I --untracked --exclude-standard -n "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
     hits="$(printf '%s\n' "$hits" | debt_filter_exempt 0 "$root")"
     if [ -z "$hits" ]; then
         printf 'No shortcut debt. Clean ledger.\n'
@@ -1063,10 +1066,14 @@ arch_module_dirs() {
     # 交集里有它 —— 与旧实现一致。
     # 目录列表来自 cwd（暂存模式是索引物化出的临时树），但「有没有内容」必须问
     # 真正的仓库：临时树不是 git 仓库，在那儿跑 git 会失败并静默返回空。
+    # `-z` + `tr`：不带 `-z` 时 git 会对含制表符 / 引号 / 反斜杠的路径做 C-quote
+    # （`"src/main/a\tb"`），前缀匹配失配，那个目录就从「有内容」里消失，架构规则 2
+    # 对它假绿。NUL 不直接喂给 awk（`RS="\0"` 不是可移植写法）：先转成换行；
+    # 含换行的文件名最多被切成不匹配任何目录的碎片，不会造成假绿。
     if [ "$staged" -eq 1 ]; then
-        git -C "$root" -c core.quotepath=false ls-files -c -- "$MODULE_ROOT" 2>/dev/null > "$t/files" || :
+        git -C "$root" -c core.quotepath=false ls-files -z -c -- "$MODULE_ROOT" 2>/dev/null | tr '\000' '\n' > "$t/files" || :
     else
-        git -C "$root" -c core.quotepath=false ls-files -co --exclude-standard -- "$MODULE_ROOT" 2>/dev/null > "$t/files" || :
+        git -C "$root" -c core.quotepath=false ls-files -z -co --exclude-standard -- "$MODULE_ROOT" 2>/dev/null | tr '\000' '\n' > "$t/files" || :
     fi
     # 交集在 awk 里做：`find` 给真实存在的直接子目录，`ls-files` 给有内容的路径。
     # `mr` 为空或 `.` 时没有前缀可切，直接取第一段（模块根本身就是仓库根）。
