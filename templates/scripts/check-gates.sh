@@ -8,8 +8,26 @@
 #                                          （tasks/_archive/ 跳过——见 tasks/README.md 的「归档」）
 #   scripts/check-gates.sh --staged        检查索引内容（= 这次提交后的仓库状态；
 #                                          任务目录只挑这次改动涉及的，pre-commit 钩子用）
+#   scripts/check-gates.sh --staged --incremental
+#                                          在 --staged 全量语义上，按缓存只用重跑受本次改动
+#                                          影响的检查项（仅供 pre-commit；--incremental 必须
+#                                          与 --staged 同用，否则退出码 2）
 #   scripts/check-gates.sh tasks/2026-08-04-add-login [...]
 #   scripts/check-gates.sh --debt          列出全部 shortcut: 债务标记（只报告，不改代码）
+#
+# 超时与配置：
+#   根目录 gate.conf（纯文本 key=value 整数秒，--staged 从索引读、全量从工作区读；
+#   文件不存在用内置默认；未知键/重复键/非法值退出码 2；不 source）。
+#   每项检查在独立子进程组里跑，超过单项上限或总预算（limit.total）即终止整个
+#   进程组并立即停止后续检查；超时视为「没查完」按拦截处理。上限与总预算来自
+#   gate.conf，闸门不会自动改写它；每次运行末尾打印每项耗时/上限/占比，达到
+#   80% 给提示。缓存位于 <git-dir>/gate-cache/（不进仓库、不提交、不随 clone
+#   或同步走），只有 --staged 通过后原子更新 baseline_tree；全量工作区模式与
+#   pre-push 不读不写缓存，pre-merge-commit 走 --staged 全量。
+#   毫秒精度在 macOS / BSD date 下退化成整秒（80% 提示按整秒判）；setup 命令
+#   没法用单项看门狗打断，超总预算在收尾前按 exit 3 拦截。
+#   scale 与 review_by_scope 只在 --staged 跑，全量工作区 / pre-push 跳过
+#   （绕过 pre-commit 时靠目标项目 CI / 人工审查，文档已写明这一局限）。
 #
 # 覆盖：
 #   - 闸门 B：非 .md 文件里没有 [DEBUG- 残留（大小写不敏感；.md 是文档，会引用这个约定）。
@@ -33,7 +51,8 @@
 #     plan.md    tier ∈ T0–T3、type ∈ feat / refactor / bug-repro / bug-norepro
 #     prd.md     tier（可选）
 #     journal.md status ∈ DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT、
-#                commit（一个 SHA）、rejections（十进制整数）
+#                commit（一个 SHA）、rejections（十进制整数）、
+#                walkthrough ∈ done / na / failed（空 = 未填；头块有这个键就是新格式）
 #     NN-*.md    type ∈ slice / decision、tier、status ∈ pending / in_progress / completed、commit
 #   判注释只认**行首**的 `<!--`：正文/行内代码里出现的 `<!--` 当字面量（文档谈论闸门
 #   机制时最自然的写法就是这个形）。行首的注释没闭合时只报这一条真因并跳过该文件的
@@ -52,6 +71,16 @@
 #                 `去向: memory` / `去向: journal`——只判有没有出口，不判内容质量。
 #                 「验证结果」的判据是**有证据**：`- TODO`、`- 无`、`- 字段: 无` 一律不算
 #                 结果（全过就写表格或带证据的条目，例如 `- npm test: 12 passed`）
+#   - journal.md 的用户路径走查形式（只看形式，不判质量）：
+#                 头块有 `walkthrough:` 键（新格式）时必须有第 12 节「## 用户路径走查」；
+#                 status 非空（收尾）时 `walkthrough:` 必须填 done / na / failed；
+#                 failed 时 status 禁 DONE 与 DONE_WITH_CONCERNS（只许 BLOCKED / NEEDS_CONTEXT）；
+#                 按值检查必填字段（done：执行者 / 步骤与结果 / 证据 / 结论 / 走查打回次数，
+#                 且结论须为「通过」；failed：执行者 / 步骤与结果 / 证据 / 卡点 / 结论，
+#                 且结论须为「未通过」；na：不适用理由或等价替代；走查打回次数为十进制整数）。
+#                 头块没有 `walkthrough:` 键的旧 journal 按旧格式整体豁免（不要求第 12 节、
+#                 不查走查字段）。`rejections:` 口径不变：仍只数 review.md 逐条处理条目，
+#                 走查打回记在走查段的「走查打回次数」。
 #   - NN-*.md（切片）：头块的 type / tier / status 合法、优先级（正文 `- **优先级**: P0`）合法、
 #                      演示与完成标准非空、文件范围与被谁挡已填、确认清单至少一条且全勾、
 #                      status 是 completed 时头块的 commit 必须回填；
@@ -99,12 +128,12 @@
 #          这条是它的机械底线。只数模块根下的文件（文档、tasks/ 不计），阈值对齐 6 条信号。
 #
 # 不覆盖（判断性内容，留在 skills/ 里由人确认）：
-#   双轴不合并、一次性产物是否按生效口径摆放、命令是否真跑过、
+#   双轴不合并、走查质量（内容是否真的走过、证据是否充分）、一次性产物是否按生效口径摆放、命令是否真跑过、
 #   档位**高报**（声明得比实际大），以及 6 条信号里的跨模块 / 动公开接口 /
 #   行为变化 / 不可逆性四条——只有文件数一条两侧都查：≥ 4 必须在 T2/T3。
 #   **任务是否真的收尾了**（journal.md 在提交之后才写，机器判断不了「这个任务结束了没有」）。
 #
-# 退出码：0 = 通过，1 = 有违规，2 = 用法错误。
+# 退出码：0 = 通过，1 = 有违规，2 = 用法/环境/配置错误，3 = 超时或总预算没查完（按拦截处理）。
 #
 # 兼容性：**bash 3.2 起**。数组是本文件的基础设施，所以 dash 一类的 POSIX sh 跑不了；
 # macOS 的 /bin/sh 是 bash 3.2 的 POSIX 模式，可以跑，但那种模式**没有进程替换**
@@ -159,6 +188,602 @@ feed() {
 # 提示，不是失败：计入输出，不影响退出码。用于「检查器当前覆盖不到」这类
 # 需要人知道、但项目现状本身没错的情况。
 note() { printf '  [!] %s\n' "$*"; }
+
+# ---------------------------------------------------------------- 配置 / 计时 / 进程组
+#
+# 下面这些是闸门 B（增量 + 超时）的基础设施。分发脚本必须保持 bash 3.2 兼容：
+# 不用关联数组、不用 ${var,,}、不用进程替换；配置也绝不用 source 执行。
+
+SELF="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/$(basename "$0")"
+if [ -n "${BASH:-}" ]; then SH_BIN="$BASH"; else SH_BIN="/bin/sh"; fi
+
+# 每项检查的固定顺序（耗时表按这个顺序打印，没跑到的项标 skipped）。
+IT_NAMES=(prepare hooks gate_b debt architecture links adr doc_counts anchors task_files scale review_by_scope)
+IT_STATUS=()
+IT_ELAPSED=()
+IT_LIMIT=()
+IT_USED_LIMIT=()
+IT_SOURCE=()
+IT_REASON=()
+
+TIMED_OUT=0
+TIMEOUT_ITEM=""
+TIMEOUT_ELAPSED_MS=0
+TIMEOUT_LIMIT_S=0
+TIMEOUT_SOURCE=""
+TIMEOUT_IS_TOTAL=0
+TOTAL_START_MS=0
+TOTAL_LIMIT_S=300
+TOTAL_LIMIT_SOURCE="内置默认: limit.total"
+LAST_ITEM_RC=0
+
+# 可移植毫秒时钟：EPOCHREALTIME（bash 5+）→ date +%N（GNU，验纯数字）→ date +%s。
+now_ms() {
+    local t s f n
+    if [ -n "${EPOCHREALTIME:-}" ]; then
+        t="${EPOCHREALTIME/,/.}"
+        case "$t" in
+            *.*) s="${t%%.*}"; f="${t#*.}" ;;
+            *) s="$t"; f="000" ;;
+        esac
+        case "$s" in
+            ''|*[!0-9]*) ;;
+            *)
+                case "$f" in
+                    ''|*[!0-9]*) ;;
+                    *)
+                        f="${f}000"
+                        printf '%d' $(( 10#$s * 1000 + 10#${f:0:3} ))
+                        return 0
+                        ;;
+                esac
+                ;;
+        esac
+    fi
+    n="$(date +%N 2>/dev/null)"
+    case "$n" in
+        ''|*[!0-9]*) ;;
+        *)
+            s="$(date +%s 2>/dev/null)"
+            case "$s" in
+                ''|*[!0-9]*) ;;
+                *)
+                    n="${n}000"
+                    printf '%d' $(( 10#$s * 1000 + 10#${n:0:3} ))
+                    return 0
+                    ;;
+            esac
+            ;;
+    esac
+    s="$(date +%s 2>/dev/null)"
+    case "$s" in ''|*[!0-9]*) s=0 ;; esac
+    printf '%d' $(( 10#$s * 1000 ))
+}
+
+fmt_sec() { # 毫秒 → X.XX
+    local ms="$1"
+    printf '%d.%02d' "$(( ms / 1000 ))" "$(( (ms % 1000) / 10 ))"
+}
+
+ratio_pct() { # 毫秒 上限秒
+    local ms="$1" sec="$2" den=$(( $2 * 1000 ))
+    [ "$den" -gt 0 ] || den=1
+    printf '%d' $(( ms * 100 / den ))
+}
+
+# 缓存/派生表里的路径字段转义：反斜杠、制表符、换行、回车。
+escape_field() {
+    local s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//$'\t'/\\t}"
+    s="${s//$'\n'/\\n}"
+    s="${s//$'\r'/\\r}"
+    printf '%s' "$s"
+}
+
+unescape_field() {
+    printf '%b' "$1"
+}
+
+trim_ws() {
+    local _s="$1"
+    _s="${_s#"${_s%%[![:space:]]*}"}"
+    _s="${_s%"${_s##*[![:space:]]}"}"
+    printf '%s' "$_s"
+}
+
+CONF_SET=""
+CONF_LIMIT_DEFAULT=""
+CONF_LIMIT_PREPARE=""
+CONF_LIMIT_HOOKS=""
+CONF_LIMIT_GATE_B=""
+CONF_LIMIT_DEBT=""
+CONF_LIMIT_ARCHITECTURE=""
+CONF_LIMIT_LINKS=""
+CONF_LIMIT_ADR=""
+CONF_LIMIT_DOC_COUNTS=""
+CONF_LIMIT_ANCHORS=""
+CONF_LIMIT_TASK_FILES=""
+CONF_LIMIT_SCALE=""
+CONF_LIMIT_REVIEW_BY_SCOPE=""
+CONF_LIMIT_TOTAL=""
+
+conf_reset() {
+    CONF_SET="|"
+    CONF_LIMIT_DEFAULT=""; CONF_LIMIT_PREPARE=""; CONF_LIMIT_HOOKS=""
+    CONF_LIMIT_GATE_B=""; CONF_LIMIT_DEBT=""; CONF_LIMIT_ARCHITECTURE=""
+    CONF_LIMIT_LINKS=""; CONF_LIMIT_ADR=""; CONF_LIMIT_DOC_COUNTS=""
+    CONF_LIMIT_ANCHORS=""; CONF_LIMIT_TASK_FILES=""; CONF_LIMIT_SCALE=""
+    CONF_LIMIT_REVIEW_BY_SCOPE=""; CONF_LIMIT_TOTAL=""
+}
+
+conf_has_key() {
+    case "$CONF_SET" in *"|$1|"*) return 0 ;; esac
+    return 1
+}
+
+conf_set_value() {
+    case "$1" in
+        limit.default)          CONF_LIMIT_DEFAULT="$2" ;;
+        limit.prepare)          CONF_LIMIT_PREPARE="$2" ;;
+        limit.hooks)            CONF_LIMIT_HOOKS="$2" ;;
+        limit.gate_b)           CONF_LIMIT_GATE_B="$2" ;;
+        limit.debt)             CONF_LIMIT_DEBT="$2" ;;
+        limit.architecture)     CONF_LIMIT_ARCHITECTURE="$2" ;;
+        limit.links)            CONF_LIMIT_LINKS="$2" ;;
+        limit.adr)              CONF_LIMIT_ADR="$2" ;;
+        limit.doc_counts)       CONF_LIMIT_DOC_COUNTS="$2" ;;
+        limit.anchors)          CONF_LIMIT_ANCHORS="$2" ;;
+        limit.task_files)       CONF_LIMIT_TASK_FILES="$2" ;;
+        limit.scale)            CONF_LIMIT_SCALE="$2" ;;
+        limit.review_by_scope)  CONF_LIMIT_REVIEW_BY_SCOPE="$2" ;;
+        limit.total)            CONF_LIMIT_TOTAL="$2" ;;
+    esac
+}
+
+conf_get_value() {
+    case "$1" in
+        limit.default)          printf '%s' "$CONF_LIMIT_DEFAULT" ;;
+        limit.prepare)          printf '%s' "$CONF_LIMIT_PREPARE" ;;
+        limit.hooks)            printf '%s' "$CONF_LIMIT_HOOKS" ;;
+        limit.gate_b)           printf '%s' "$CONF_LIMIT_GATE_B" ;;
+        limit.debt)             printf '%s' "$CONF_LIMIT_DEBT" ;;
+        limit.architecture)     printf '%s' "$CONF_LIMIT_ARCHITECTURE" ;;
+        limit.links)            printf '%s' "$CONF_LIMIT_LINKS" ;;
+        limit.adr)              printf '%s' "$CONF_LIMIT_ADR" ;;
+        limit.doc_counts)       printf '%s' "$CONF_LIMIT_DOC_COUNTS" ;;
+        limit.anchors)          printf '%s' "$CONF_LIMIT_ANCHORS" ;;
+        limit.task_files)       printf '%s' "$CONF_LIMIT_TASK_FILES" ;;
+        limit.scale)            printf '%s' "$CONF_LIMIT_SCALE" ;;
+        limit.review_by_scope)  printf '%s' "$CONF_LIMIT_REVIEW_BY_SCOPE" ;;
+        limit.total)            printf '%s' "$CONF_LIMIT_TOTAL" ;;
+    esac
+}
+
+load_gate_conf() { # $1=文件（空/不存在用默认） $2=显示名
+    local file="$1" label="${2:-gate.conf}" line key val lineno=0
+    conf_reset
+    [ -n "$file" ] && [ -f "$file" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        lineno=$((lineno + 1))
+        line="${line%$CR}"
+        line="$(trim_ws "$line")"
+        case "$line" in ''|'#'*) continue ;; esac
+        case "$line" in
+            *=*) key="${line%%=*}"; val="${line#*=}" ;;
+            *)
+                printf '  [x] 配置错误: %s:%s: 缺少 key=value（%s）\n' "$label" "$lineno" "$line" >&2
+                return 2
+                ;;
+        esac
+        key="$(trim_ws "$key")"
+        val="$(trim_ws "$val")"
+        case "$key" in
+            limit.default|limit.prepare|limit.hooks|limit.gate_b|limit.debt|\
+            limit.architecture|limit.links|limit.adr|limit.doc_counts|\
+            limit.anchors|limit.task_files|limit.scale|limit.review_by_scope|\
+            limit.total) ;;
+            *)
+                printf '  [x] 配置错误: %s:%s: 未知配置键 %s\n' "$label" "$lineno" "$key" >&2
+                return 2
+                ;;
+        esac
+        if conf_has_key "$key"; then
+            printf '  [x] 配置错误: %s:%s: 重复配置键 %s\n' "$label" "$lineno" "$key" >&2
+            return 2
+        fi
+        case "$val" in
+            ''|*[!0-9]*|0*)
+                printf '  [x] 配置错误: %s:%s: %s 的值「%s」不是正整数（单位秒）\n' "$label" "$lineno" "$key" "$val" >&2
+                return 2
+                ;;
+        esac
+        conf_set_value "$key" "$val"
+        CONF_SET="${CONF_SET}${key}|"
+    done < "$file"
+    return 0
+}
+
+RESOLVED_LIMIT=30
+RESOLVED_SOURCE="内置默认: limit.default"
+
+conf_resolve_limit() { # $1=检查项名；结果放 RESOLVED_LIMIT / RESOLVED_SOURCE
+    local item="$1"
+    local key="limit.$item" val src
+    if conf_has_key "$key"; then
+        val="$(conf_get_value "$key")"
+        RESOLVED_LIMIT="$val"
+        RESOLVED_SOURCE="gate.conf: $key"
+        return 0
+    fi
+    if conf_has_key "limit.default"; then
+        val="$(conf_get_value limit.default)"
+        RESOLVED_LIMIT="$val"
+        RESOLVED_SOURCE="gate.conf: limit.default"
+        return 0
+    fi
+    case "$item" in
+        prepare|task_files) val=60 ;;
+        review_by_scope) val=90 ;;
+        *) val=30 ;;
+    esac
+    RESOLVED_LIMIT="$val"
+    RESOLVED_SOURCE="内置默认: $key"
+}
+
+conf_resolve_total() {
+    if conf_has_key "limit.total"; then
+        TOTAL_LIMIT_S="$(conf_get_value limit.total)"
+        TOTAL_LIMIT_SOURCE="gate.conf: limit.total"
+    else
+        TOTAL_LIMIT_S=300
+        TOTAL_LIMIT_SOURCE="内置默认: limit.total"
+    fi
+}
+
+item_index() {
+    local name="$1" i=0
+    while [ "$i" -lt "${#IT_NAMES[@]}" ]; do
+        if [ "${IT_NAMES[$i]}" = "$name" ]; then
+            printf '%s' "$i"
+            return 0
+        fi
+        i=$((i + 1))
+    done
+    return 1
+}
+
+init_items() {
+    local i=0
+    IT_STATUS=(); IT_ELAPSED=(); IT_LIMIT=(); IT_USED_LIMIT=(); IT_SOURCE=(); IT_REASON=()
+    while [ "$i" -lt "${#IT_NAMES[@]}" ]; do
+        IT_STATUS[$i]=pending
+        IT_ELAPSED[$i]=0
+        IT_REASON[$i]=""
+        conf_resolve_limit "${IT_NAMES[$i]}"
+        IT_LIMIT[$i]="$RESOLVED_LIMIT"
+        IT_USED_LIMIT[$i]="$RESOLVED_LIMIT"
+        IT_SOURCE[$i]="$RESOLVED_SOURCE"
+        i=$((i + 1))
+    done
+}
+
+record_skip() { # $1=检查项 $2=原因
+    local idx
+    idx="$(item_index "$1")" || return 0
+    IT_STATUS[$idx]=skipped
+    IT_REASON[$idx]="$2"
+    printf '[i] 跳过 %s（%s）\n' "$1" "$2"
+}
+
+# 进程组模式：setsid 优先（Linux / Git Bash 常见）；macOS 没有 setsid，用 bash
+# 的 set -m 让后台作业成为独立进程组；两者都不可用时退回只杀主进程并警告。
+if command -v setsid >/dev/null 2>&1; then
+    GROUP_MODE=setsid
+elif [ -n "${BASH_VERSION:-}" ]; then
+    GROUP_MODE=setm
+else
+    GROUP_MODE=fallback
+fi
+
+spawn_item() { # $1=输出文件 $2=worker 函数 $3...=参数
+    local out="$1"; shift
+    local fn="$1"; shift
+    local tree="${check_tree_tmp:-}"
+    local pl="${RUN_ITEM_PATHLIST:-}"
+    local so="${RUN_ITEM_SCOPE_OUT:-}"
+    local sco="${RUN_ITEM_SCALE_OUT:-}"
+    if [ "$GROUP_MODE" = setsid ]; then
+        GATE_W_ROOT="$root" GATE_W_ROOT_PWD="$root_pwd" GATE_W_INVOKE_PWD="$invoke_pwd" \
+        GATE_W_STAGED="$staged" GATE_W_AWK="$AWK_PROG" GATE_W_TREE="$tree" \
+        GATE_W_MODULE_ROOT="$MODULE_ROOT" GATE_W_PATHLIST="$pl" \
+        GATE_W_SCOPE_OUT="$so" GATE_W_SCALE_OUT="$sco" GATE_W_MARKER="${RUN_ITEM_MARKER:-}" \
+            setsid "$SH_BIN" "$SELF" --_gate-item "$fn" -- "$@" > "$out" 2>&1 &
+        SPAWN_PID=$!
+    elif [ "$GROUP_MODE" = setm ]; then
+        set -m
+        GATE_W_ROOT="$root" GATE_W_ROOT_PWD="$root_pwd" GATE_W_INVOKE_PWD="$invoke_pwd" \
+        GATE_W_STAGED="$staged" GATE_W_AWK="$AWK_PROG" GATE_W_TREE="$tree" \
+        GATE_W_MODULE_ROOT="$MODULE_ROOT" GATE_W_PATHLIST="$pl" \
+        GATE_W_SCOPE_OUT="$so" GATE_W_SCALE_OUT="$sco" GATE_W_MARKER="${RUN_ITEM_MARKER:-}" \
+            "$SH_BIN" "$SELF" --_gate-item "$fn" -- "$@" > "$out" 2>&1 &
+        SPAWN_PID=$!
+        set +m
+    else
+        GATE_W_ROOT="$root" GATE_W_ROOT_PWD="$root_pwd" GATE_W_INVOKE_PWD="$invoke_pwd" \
+        GATE_W_STAGED="$staged" GATE_W_AWK="$AWK_PROG" GATE_W_TREE="$tree" \
+        GATE_W_MODULE_ROOT="$MODULE_ROOT" GATE_W_PATHLIST="$pl" \
+        GATE_W_SCOPE_OUT="$so" GATE_W_SCALE_OUT="$sco" GATE_W_MARKER="${RUN_ITEM_MARKER:-}" \
+            "$SH_BIN" "$SELF" --_gate-item "$fn" -- "$@" > "$out" 2>&1 &
+        SPAWN_PID=$!
+    fi
+}
+
+launch_watchdog() { # $1=上限秒 $2=超时标记 $3=目标 pid $4=目标模式 $5=错误文件
+    local limit="$1" flag="$2" target="$3" mode="$4" errf="$5"
+    local kind="group"
+    [ "$mode" = fallback ] && kind="pid"
+    if [ "$mode" = fallback ]; then
+        # 退化路径用可移植的 sleep 循环，不用 `read -t`（dash 不支持）。
+        # 每秒查一次目标进程是否还在；到上限就按秒粒度超时。
+        local fscript='i=0; while kill -0 "$2" 2>/dev/null; do i=$((i+1)); if [ "$i" -ge "$1" ]; then : > "$3"; echo "  [!] 当前平台不支持进程组隔离，超时只终止检查进程（子进程可能残留）" >&2; kill -TERM "$2" 2>/dev/null; sleep 1; kill -KILL "$2" 2>/dev/null; exit 0; fi; sleep 1; done'
+        "$SH_BIN" -c "$fscript" wd "$limit" "$target" "$flag" > "$errf" 2>&1 &
+        WD_PID=$!
+        return 0
+    fi
+    local script='sleep "$1"; : > "$2"; if [ "$4" = group ]; then kill -TERM "-$3" 2>/dev/null || { echo "  [!] 无法终止检查进程组，退化为只杀主进程（可能残留子进程）" >&2; kill -TERM "$3" 2>/dev/null; }; else echo "  [!] 当前平台不支持进程组隔离，超时只终止检查进程（子进程可能残留）" >&2; kill -TERM "$3" 2>/dev/null; fi; sleep 1; if [ "$4" = group ]; then kill -KILL "-$3" 2>/dev/null || kill -KILL "$3" 2>/dev/null; else kill -KILL "$3" 2>/dev/null; fi'
+    if [ "$mode" = setsid ]; then
+        setsid "$SH_BIN" -c "$script" wd "$limit" "$flag" "$target" "$kind" > "$errf" 2>&1 &
+        WD_PID=$!
+    elif [ "$mode" = setm ]; then
+        set -m
+        "$SH_BIN" -c "$script" wd "$limit" "$flag" "$target" "$kind" > "$errf" 2>&1 &
+        WD_PID=$!
+        set +m
+    else
+        "$SH_BIN" -c "$script" wd "$limit" "$flag" "$target" "$kind" > "$errf" 2>&1 &
+        WD_PID=$!
+    fi
+}
+
+kill_watchdog() { # $1=wd pid $2=mode
+    local wd="$1" mode="$2"
+    [ -n "$wd" ] || return 0
+    if [ "$mode" = fallback ]; then
+        kill -TERM "$wd" 2>/dev/null || true
+        kill -KILL "$wd" 2>/dev/null || true
+    else
+        kill -TERM "-$wd" 2>/dev/null || kill -TERM "$wd" 2>/dev/null || true
+        kill -KILL "-$wd" 2>/dev/null || kill -KILL "$wd" 2>/dev/null || true
+    fi
+    wait "$wd" 2>/dev/null || true
+}
+
+kill_item_group_now() { # $1=pid $2=mode
+    local pid="$1" mode="$2"
+    [ -n "$pid" ] || return 0
+    if [ "$mode" = fallback ]; then
+        kill -TERM "$pid" 2>/dev/null || true
+        kill -KILL "$pid" 2>/dev/null || true
+    else
+        kill -TERM "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+        kill -KILL "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+    fi
+}
+
+print_item_output() { # $1=输出文件 $2=是否计入违规
+    local file="$1" count_v="$2" line vc=0
+    [ -f "$file" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        printf '%s\n' "$line"
+        case "$line" in
+            '  [x] '*) vc=$((vc + 1)) ;;
+        esac
+    done < "$file"
+    if [ "$count_v" -eq 1 ] && [ "$vc" -gt 0 ]; then
+        violations=$((violations + vc))
+    fi
+}
+
+run_item() { # $1=检查项名 $2=worker 函数 $3...=参数
+    local name="$1"
+    shift
+    local fn="$1"
+    shift
+    local idx
+    idx="$(item_index "$name")" || return 1
+    local item_limit="${IT_LIMIT[$idx]}"
+    local item_source="${IT_SOURCE[$idx]}"
+    local now total_elapsed total_ms rem_ms rem_s eff budget_limited=0
+    now="$(now_ms)"
+    total_elapsed=$(( now - TOTAL_START_MS ))
+    total_ms=$(( TOTAL_LIMIT_S * 1000 ))
+    rem_ms=$(( total_ms - total_elapsed ))
+    if [ "$rem_ms" -le 0 ]; then
+        IT_STATUS[$idx]=skipped
+        IT_REASON[$idx]="总预算已耗尽"
+        TIMED_OUT=1
+        TIMEOUT_ITEM="$name"
+        TIMEOUT_ELAPSED_MS=$total_elapsed
+        TIMEOUT_LIMIT_S="$TOTAL_LIMIT_S"
+        TIMEOUT_SOURCE="$TOTAL_LIMIT_SOURCE"
+        TIMEOUT_IS_TOTAL=1
+        printf '  [x] 检查超时: 总预算已运行 %ss，上限 %ss（%s），正在跑 %s —— 本次提交没查完，按拦截处理\n' \
+            "$(fmt_sec "$total_elapsed")" "$TOTAL_LIMIT_S" "$TOTAL_LIMIT_SOURCE" "$name"
+        return 1
+    fi
+    rem_s=$(( (rem_ms + 999) / 1000 ))
+    if [ "$rem_s" -lt "$item_limit" ]; then
+        eff="$rem_s"
+        budget_limited=1
+    else
+        eff="$item_limit"
+    fi
+    if [ "$eff" -le 0 ]; then
+        eff=1
+    fi
+    local out="$GATES_TMP/item.${name}.out"
+    local flag="$GATES_TMP/item.${name}.timeout"
+    local wderrf="$GATES_TMP/item.${name}.wd"
+    local done="$GATES_TMP/item.${name}.done"
+    rm -f "$out" "$flag" "$wderrf" "$done"
+    IT_USED_LIMIT[$idx]="$eff"
+    local start child wd rc el timed=0
+    start="$(now_ms)"
+    RUN_ITEM_MARKER="$done"
+    spawn_item "$out" "$fn" "$@"
+    child="$SPAWN_PID"
+    launch_watchdog "$eff" "$flag" "$child" "$GROUP_MODE" "$wderrf"
+    wd="$WD_PID"
+    wait "$child" 2>/dev/null
+    rc=$?
+    el=$(( $(now_ms) - start ))
+    [ -f "$flag" ] && timed=1
+    if [ "$timed" -eq 1 ]; then
+        kill_item_group_now "$child" "$GROUP_MODE"
+    fi
+    kill_watchdog "$wd" "$GROUP_MODE"
+    LAST_ITEM_RC=$rc
+    IT_ELAPSED[$idx]=$el
+    if [ "$timed" -eq 1 ]; then
+        IT_STATUS[$idx]=timeout
+        TIMED_OUT=1
+        TIMEOUT_ITEM="$name"
+        TIMEOUT_ELAPSED_MS=$el
+        TIMEOUT_LIMIT_S="$eff"
+        TIMEOUT_SOURCE="$item_source"
+        TIMEOUT_IS_TOTAL=$budget_limited
+        if [ "$name" != prepare ]; then
+            print_item_output "$out" 1
+        else
+            print_item_output "$out" 0
+        fi
+        if [ "$budget_limited" -eq 1 ]; then
+            local tel
+            tel=$(( $(now_ms) - TOTAL_START_MS ))
+            printf '  [x] 检查超时: 总预算已运行 %ss，上限 %ss（%s），正在跑 %s —— 本次提交没查完，按拦截处理\n' \
+                "$(fmt_sec "$tel")" "$TOTAL_LIMIT_S" "$TOTAL_LIMIT_SOURCE" "$name"
+        else
+            printf '  [x] 检查超时: %s 已运行 %ss，上限 %ss（%s） —— 本次提交没查完，按拦截处理\n' \
+                "$name" "$(fmt_sec "$el")" "$eff" "$item_source"
+        fi
+        if [ -s "$wderrf" ]; then
+            local wl
+            while IFS= read -r wl || [ -n "$wl" ]; do printf '%s\n' "$wl"; done < "$wderrf"
+        fi
+        return 1
+    fi
+    IT_STATUS[$idx]=run
+    if [ "$name" = prepare ]; then
+        print_item_output "$out" 0
+        if [ "$rc" -eq 0 ] && [ ! -f "$done" ]; then
+            printf '  [x] 检查项 prepare 异常退出（缺少完成标记，退出码 %s）\n' "$rc"
+            LAST_ITEM_RC=1
+        fi
+    else
+        print_item_output "$out" 1
+        # 非超时的异常退出：worker 必须以退出码 0 正常跑完并写完成标记。
+        # 只看「输出是否为空」会把「打印进度后崩溃 / 被杀 / return 非零」放行。
+        if [ "$rc" -ne 0 ]; then
+            printf '  [x] 检查项 %s 异常退出（退出码 %s）\n' "$name" "$rc"
+            violations=$((violations + 1))
+        elif [ ! -f "$done" ]; then
+            printf '  [x] 检查项 %s 异常退出（缺少完成标记）\n' "$name"
+            violations=$((violations + 1))
+        fi
+    fi
+    return 0
+}
+
+print_gate_timing() {
+    local i=0 total_el total_pct
+    total_el=$(( $(now_ms) - TOTAL_START_MS ))
+    printf '\n闸门耗时（上限来自 gate.conf / 内置默认）：\n'
+    while [ "$i" -lt "${#IT_NAMES[@]}" ]; do
+        local name="${IT_NAMES[$i]}"
+        local status="${IT_STATUS[$i]}"
+        local lim="${IT_USED_LIMIT[$i]:-${IT_LIMIT[$i]}}"
+        if [ "$status" = skipped ]; then
+            printf '  %-16s skipped（%s；上限 %ss）\n' "$name" "${IT_REASON[$i]}" "$lim"
+        elif [ "$status" = timeout ]; then
+            printf '  %-16s TIMEOUT %ss / %ss  (%s%%)\n' "$name" "$(fmt_sec "${IT_ELAPSED[$i]}")" "$lim" "$(ratio_pct "${IT_ELAPSED[$i]}" "$lim")"
+        else
+            printf '  %-16s %ss / %ss  (%s%%)\n' "$name" "$(fmt_sec "${IT_ELAPSED[$i]}")" "$lim" "$(ratio_pct "${IT_ELAPSED[$i]}" "$lim")"
+        fi
+        i=$((i + 1))
+    done
+    total_pct="$(ratio_pct "$total_el" "$TOTAL_LIMIT_S")"
+    if [ "$TIMED_OUT" -eq 1 ] && [ "$TIMEOUT_IS_TOTAL" -eq 1 ]; then
+        printf '  %-16s TIMEOUT %ss / %ss  (%s%%)\n' total "$(fmt_sec "$total_el")" "$TOTAL_LIMIT_S" "$total_pct"
+    else
+        printf '  %-16s %ss / %ss  (%s%%)\n' total "$(fmt_sec "$total_el")" "$TOTAL_LIMIT_S" "$total_pct"
+    fi
+    # ≥80% 提示：只在正常完成（非超时）时提示；绝不修改 gate.conf。
+    i=0
+    while [ "$i" -lt "${#IT_NAMES[@]}" ]; do
+        if [ "${IT_STATUS[$i]}" = run ]; then
+            local lim="${IT_USED_LIMIT[$i]}"
+            local el="${IT_ELAPSED[$i]}"
+            if [ $(( el * 100 )) -ge $(( lim * 1000 * 80 )) ]; then
+                printf '  [!] %s 耗时 %ss / 上限 %ss（%s%%）已达 80%%：考虑优化或调 gate.conf（闸门不会自动调高）\n' \
+                    "${IT_NAMES[$i]}" "$(fmt_sec "$el")" "$lim" "$(ratio_pct "$el" "$lim")"
+            fi
+        fi
+        i=$((i + 1))
+    done
+    if [ "$TIMED_OUT" -eq 0 ] && [ $(( total_el * 100 )) -ge $(( TOTAL_LIMIT_S * 1000 * 80 )) ]; then
+        printf '  [!] total 耗时 %ss / 上限 %ss（%s%%）已达 80%%：考虑优化或调 gate.conf（闸门不会自动调高）\n' \
+            "$(fmt_sec "$total_el")" "$TOTAL_LIMIT_S" "$total_pct"
+    fi
+}
+
+finish_run() { # $1=退出码
+    local code="$1" i=0 total_now total_spent
+    # 收尾前也做一次总预算判定（所有项都 skipped、setup / 收尾命令耗时超限都覆盖）。
+    # setup 里的 git 命令（write-tree / compute_gate_fp / tasks_worktree_dirty 等）
+    # 没有单项看门狗，运行中途无法打断，只能在这里按「没查完」拦截（exit 3）。
+    if [ "$code" -ne 2 ] && [ "$code" -ne 3 ] && [ "$TIMED_OUT" -eq 0 ]; then
+        total_now="$(now_ms)"
+        total_spent=$(( total_now - TOTAL_START_MS ))
+        if [ "$total_spent" -ge $(( TOTAL_LIMIT_S * 1000 )) ]; then
+            TIMED_OUT=1
+            TIMEOUT_ITEM="setup/收尾"
+            TIMEOUT_ELAPSED_MS=$total_spent
+            TIMEOUT_LIMIT_S="$TOTAL_LIMIT_S"
+            TIMEOUT_SOURCE="$TOTAL_LIMIT_SOURCE"
+            TIMEOUT_IS_TOTAL=1
+            code=3
+            printf '  [x] 检查超时: 总预算已运行 %ss，上限 %ss（%s） —— 本次提交没查完，按拦截处理\n' \
+                "$(fmt_sec "$total_spent")" "$TOTAL_LIMIT_S" "$TOTAL_LIMIT_SOURCE"
+        fi
+    fi
+    while [ "$i" -lt "${#IT_NAMES[@]}" ]; do
+        if [ "${IT_STATUS[$i]}" = pending ]; then
+            IT_STATUS[$i]=skipped
+            IT_REASON[$i]="超时后未运行"
+            [ "$code" -eq 3 ] || IT_REASON[$i]="提前结束未运行"
+        fi
+        i=$((i + 1))
+    done
+    case "$code" in
+        0)
+            printf '闸门检查通过。\n'
+            ;;
+        1)
+            printf '闸门检查失败：%d 项。\n' "$violations"
+            ;;
+        3)
+            if [ "$violations" -gt 0 ]; then
+                printf '闸门检查失败：%d 项。\n' "$violations"
+            fi
+            printf '闸门检查超时：未查完（%s）—— 本次提交按拦截处理。\n' "${TIMEOUT_ITEM:-未知检查项}"
+            ;;
+        2)
+            ;;
+    esac
+    print_gate_timing
+    exit "$code"
+}
 
 # 「活文档」的位置定义——两处检查共用一份。排除清单会随时间变长，而「文档该放
 # 哪儿」本来就是定好的：仓库根、`docs/`、`skills/`、`tasks/README.md` 三处之外
@@ -215,7 +840,15 @@ check_gate_b() {
     )
     local e files excl
     for e in "${bins[@]}"; do skip+=(":(exclude,icase)*.$e"); done
-    if [ "$staged" -eq 1 ]; then
+    local limited_file="${GATE_PATHLIST:-}"
+    local -a limited=()
+    if [ "$staged" -eq 1 ] && [ -n "$limited_file" ] && [ -f "$limited_file" ]; then
+        while IFS= read -r f; do
+            [ -n "$f" ] && limited+=("$f")
+        done < "$limited_file"
+        [ "${#limited[@]}" -gt 0 ] || return 0
+        hits="$(git -C "$root" grep -a -i -n --cached "${pat[@]}" -- "${limited[@]}" "${skip[@]}" 2>/dev/null || true)"
+    elif [ "$staged" -eq 1 ]; then
         hits="$(git -C "$root" grep -a -i -n --cached "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
     elif git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
         hits="$(git -C "$root" grep --untracked --exclude-standard -a -i -n "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
@@ -340,7 +973,15 @@ check_debt() {
     local staged="$1" root="$2" hits rest ceil up line
     local -a pat=(-E -e '(^|[[:space:]])(#|//|/[*]|[*]|--|;|%|<!--)[[:space:]]*shortcut:')
     local -a skip=(':(exclude,icase)*.md' ':(exclude)node_modules/*' ':(exclude)*/node_modules/*')
-    if [ "$staged" -eq 1 ]; then
+    local limited_file="${GATE_PATHLIST:-}"
+    local -a limited=()
+    if [ "$staged" -eq 1 ] && [ -n "$limited_file" ] && [ -f "$limited_file" ]; then
+        while IFS= read -r line; do
+            [ -n "$line" ] && limited+=("$line")
+        done < "$limited_file"
+        [ "${#limited[@]}" -gt 0 ] || return 0
+        hits="$(git -C "$root" grep -I -n --cached "${pat[@]}" -- "${limited[@]}" "${skip[@]}" 2>/dev/null || true)"
+    elif [ "$staged" -eq 1 ]; then
         hits="$(git -C "$root" grep -I -n --cached "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
     elif git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
         hits="$(git -C "$root" grep -I --untracked --exclude-standard -n "${pat[@]}" -- "${skip[@]}" 2>/dev/null || true)"
@@ -739,6 +1380,7 @@ check_review() {
 check_review_by_scope() {
     local root="$1" d f rel hit t high review_ok
     local -a changed=() dirs=()
+    local entry_file="" out_file="${SCOPE_CACHE_OUT:-}" esc_d="" el=""
 
     # 不限于 MODULE_ROOT：计划里写 `scripts/deploy.sh`、`app/main.py` 的任务同样要有
     # 裁决单。任务目录自己的改动排除在外（那是计划/日志，不是被审的代码）。
@@ -749,6 +1391,10 @@ check_review_by_scope() {
         changed+=("$f")
     done < "$(git -C "$root" -c core.quotepath=false diff --cached --name-only --diff-filter=ACMRD 2>/dev/null | feed)"
     [ "${#changed[@]}" -gt 0 ] || return 0
+    if [ -n "$out_file" ]; then
+        entry_file="$GATES_TMP/scope.entries"
+        : > "$entry_file"
+    fi
 
     # 候选任务取 **HEAD ∪ 索引 ∪ 工作区** 的并集。
     # 只看索引物化树的话：计划不暂存、被 `git rm --cached`、被 skip-worktree、
@@ -841,6 +1487,12 @@ check_review_by_scope() {
             done < "$(printf '%s\n' "$v" | awk -v kind=related -f "$AWK_PROG" - 2>/dev/null | feed)"
         done
         [ "${#rels[@]}" -gt 0 ] || continue
+        if [ -n "$entry_file" ]; then
+            esc_d="$(escape_field "$d")"
+            for rel in "${rels[@]}"; do
+                printf 'task\t%s\t%s\n' "$esc_d" "$(escape_field "$rel")" >> "$entry_file"
+            done
+        fi
         # 排障用：GATE_DEBUG_SCOPE=1 时把两侧的候选原样打出来（含字符数）。
         # 只在夹具复现不出、CI 上才红时开——比再猜一轮便宜。
         if [ -n "${GATE_DEBUG_SCOPE:-}" ]; then
@@ -870,6 +1522,92 @@ check_review_by_scope() {
         [ -n "$hit" ] || continue
         fail "$d: 本次提交的 $hit 写在这个任务的「相关文件」里，而它是 T2/T3 且还没有非空的 review.md —— 独立审查要在代码进主干之前做完（3.8）。如果这些改动不属于这个任务，把它们拆到自己的提交里（先出裁决单再提交代码，或把计划里的文件范围写准）"
     done
+    if [ -n "$out_file" ]; then
+        printf 'format=1\ncomplete=1\n' > "$out_file"
+        while IFS= read -r el || [ -n "$el" ]; do
+            printf '%s\n' "$el"
+        done < "$entry_file" >> "$out_file"
+    fi
+}
+
+# 增量模式用缓存里的「危险任务范围表」匹配本次改动：不重扫全部任务目录。
+# 缓存缺失/损坏时退回完整扫描（caller 已经校验过，这里仍保守兜底）。
+check_review_by_scope_cached() {
+    local root="$1" cache="$2" f line rest etask erel n=0 ok=1 i=0 j=0
+    local -a changed=() ct=() cr=()
+    local -a seen_up=()
+    while IFS= read -r f; do
+        f="${f%$CR}"
+        [ -n "$f" ] || continue
+        case "$f" in tasks/*) continue ;; esac
+        changed+=("$f")
+    done < "$(git -C "$root" -c core.quotepath=false diff --cached --name-only --diff-filter=ACMRD 2>/dev/null | feed)"
+    [ "${#changed[@]}" -gt 0 ] || return 0
+    if [ ! -f "$cache" ]; then
+        check_review_by_scope "$root"
+        return $?
+    fi
+    while IFS= read -r line || [ -n "$line" ]; do
+        n=$((n + 1))
+        if [ "$n" -eq 1 ]; then
+            [ "$line" = "format=1" ] || { ok=0; break; }
+            continue
+        fi
+        if [ "$n" -eq 2 ]; then
+            [ "$line" = "complete=1" ] || { ok=0; break; }
+            continue
+        fi
+        case "$line" in
+            task$'\t'*) rest="${line#task$'\t'}" ;;
+            *) ok=0; break ;;
+        esac
+        etask="${rest%%$'\t'*}"
+        erel="${rest#*$'\t'}"
+        [ "$etask" != "$rest" ] || { ok=0; break; }
+        [ -n "$etask" ] && [ -n "$erel" ] || { ok=0; break; }
+        ct+=("$etask"); cr+=("$erel")
+    done < "$cache"
+    [ "$n" -ge 2 ] || ok=0
+    if [ "$ok" -ne 1 ]; then
+        check_review_by_scope "$root"
+        return $?
+    fi
+    local hits=0
+    while [ "$i" -lt "${#ct[@]}" ]; do
+        local esct="${ct[$i]}"
+        local already=0 k=0
+        while [ "$k" -lt "${#seen_up[@]}" ]; do
+            if [ "${seen_up[$k]}" = "$esct" ]; then already=1; break; fi
+            k=$((k + 1))
+        done
+        if [ "$already" -eq 1 ]; then i=$((i + 1)); continue; fi
+        seen_up+=("$esct")
+        local task; task="$(unescape_field "$esct")"
+        local hit=""
+        j=0
+        while [ "$j" -lt "${#ct[@]}" ]; do
+            if [ "${ct[$j]}" = "$esct" ]; then
+                local rel; rel="$(unescape_field "${cr[$j]}")"
+                rel="${rel%/}"
+                case "$rel" in
+                    *'*'*|*'?'*|*'['*) j=$((j + 1)); continue ;;
+                esac
+                for f in ${changed[@]+"${changed[@]}"}; do
+                    case "$f" in
+                        "$rel"|"$rel"/*) hit="$f"; break ;;
+                    esac
+                done
+                if [ -n "$hit" ]; then break; fi
+            fi
+            j=$((j + 1))
+        done
+        if [ -n "$hit" ]; then
+            fail "$task: 本次提交的 $hit 写在这个任务的「相关文件」里，而它是 T2/T3 且还没有非空的 review.md —— 独立审查要在代码进主干之前做完（3.8）。如果这些改动不属于这个任务，把它们拆到自己的提交里（先出裁决单再提交代码，或把计划里的文件范围写准）"
+            hits=$((hits + 1))
+        fi
+        i=$((i + 1))
+    done
+    return 0
 }
 
 # gate 头块里的档位是否是 T2/T3。头块必须在文件第一行、键只有一种写法，
@@ -943,6 +1681,11 @@ count_code_changes() {
     printf '%s' "$n"
 }
 
+scale_cache_add() { # $1=entry file $2=task dir $3=base commit $4=count
+    [ -n "$1" ] && [ -n "$3" ] || return 0
+    printf 'task\t%s\t%s\t%s\n' "$(escape_field "$2")" "$3" "$4" >> "$1"
+}
+
 check_scale() {
     local staged="$1" root="$2"; shift 2
     [ "$staged" -eq 1 ] || return 0
@@ -955,6 +1698,12 @@ check_scale() {
     # 从空树算起才等同于「这个任务从零开始」。
     local empty_tree=4b825dc642cb6eb9a060e54bf8d69288fbee4904
     local cands=("$@")
+    local entry_file="" rawbase="" already=0 j=0 line=""
+    local -a recorded=()
+    if [ -n "${SCALE_CACHE_OUT:-}" ]; then
+        entry_file="$GATES_TMP/scale.entries"
+        : > "$entry_file"
+    fi
     # 声明了 T2/T3 就免检——但**只有真写了计划的任务**才算数。
     # 否则 prd 里写一行 `T2`、再放一份空 journal，同一次提交 6 个 src 文件就全绿：
     # 没有 plan.md 就没有 3.4 的批准，也没有可审的对象，这个豁免没有任何依据。
@@ -984,10 +1733,13 @@ check_scale() {
             case "$d" in tasks/_template) continue ;; esac
             [ -f "$root/$d/plan.md" ] || continue
             task_is_high_tier "$d" && continue
-            base="$(git -C "$root" log --diff-filter=A --format=%H -1 -- "$d/plan.md" 2>/dev/null)"
+            rawbase="$(git -C "$root" log --diff-filter=A --format=%H -1 -- "$d/plan.md" 2>/dev/null)"
+            base="$rawbase"
             [ -n "$base" ] || continue
             base="$(git -C "$root" rev-parse -q --verify "$base^" 2>/dev/null || printf '%s' "$empty_tree")"
             n="$(count_code_changes "$base" "$root")"
+            scale_cache_add "$entry_file" "$d" "$rawbase" "$n"
+            recorded+=("$d")
             if [ "$n" -gt "$max" ]; then max="$n"; max_dir="$d"; fi
         done
         n="$max"
@@ -996,14 +1748,49 @@ check_scale() {
         # 只量本次 diff 的话，把 T2 的活拆成两次提交就能溜过去——而「一个任务
         # 对应一个主要提交」本来就是 tasks/README.md 的约定。
         for d in ${cands[@]+"${cands[@]}"}; do
-            base="$(git -C "$root" log --diff-filter=A --format=%H -1 -- "$d/plan.md" 2>/dev/null)"
+            rawbase="$(git -C "$root" log --diff-filter=A --format=%H -1 -- "$d/plan.md" 2>/dev/null)"
+            base="$rawbase"
             if [ -n "$base" ]; then
                 base="$(git -C "$root" rev-parse -q --verify "$base^" 2>/dev/null || printf '%s' "$empty_tree")"
             fi
             n="$(count_code_changes "$base" "$root")"
+            already=0; j=0
+            while [ "$j" -lt "${#recorded[@]}" ]; do
+                [ "${recorded[$j]}" = "$d" ] && { already=1; break; }
+                j=$((j + 1))
+            done
+            if [ "$already" -eq 0 ]; then
+                scale_cache_add "$entry_file" "$d" "$rawbase" "$n"
+                recorded+=("$d")
+            fi
             if [ "$n" -gt "$max" ]; then max="$n"; max_dir="$d"; fi
         done
+        # 其余在飞的 T0/T1 任务也写进缓存，下次增量代码提交才能只用上界。
+        for d in "$root"/tasks/*/; do
+            d="${d%/}"; d="${d#"$root"/}"
+            case "$d" in tasks/_template) continue ;; esac
+            [ -f "$root/$d/plan.md" ] || continue
+            task_is_high_tier "$d" && continue
+            already=0; j=0
+            while [ "$j" -lt "${#recorded[@]}" ]; do
+                [ "${recorded[$j]}" = "$d" ] && { already=1; break; }
+                j=$((j + 1))
+            done
+            [ "$already" -eq 0 ] || continue
+            rawbase="$(git -C "$root" log --diff-filter=A --format=%H -1 -- "$d/plan.md" 2>/dev/null)"
+            [ -n "$rawbase" ] || continue
+            base="$(git -C "$root" rev-parse -q --verify "$rawbase^" 2>/dev/null || printf '%s' "$empty_tree")"
+            n="$(count_code_changes "$base" "$root")"
+            scale_cache_add "$entry_file" "$d" "$rawbase" "$n"
+            recorded+=("$d")
+        done
         n="$max"
+    fi
+    if [ -n "$entry_file" ] && [ -n "${SCALE_CACHE_OUT:-}" ]; then
+        printf 'format=1\ncomplete=1\n' > "$SCALE_CACHE_OUT"
+        while IFS= read -r line || [ -n "$line" ]; do
+            printf '%s\n' "$line"
+        done < "$entry_file" >> "$SCALE_CACHE_OUT"
     fi
     [ "$n" -ge 4 ] || return 0
     # 报出是哪个任务超的：仓库里几十个 T0/T1 任务时，只说「这个任务」等于让人手算。
@@ -1349,16 +2136,401 @@ verify_materialized() {
     return 0
 }
 
+# ---------------------------------------------------------------- 主流程辅助
+
+# 把索引物化到临时树并逐条核对（原来的 main 内联代码，抽成函数才能纳入单项超时）。
+prepare_index() {
+    mkdir -p "$check_tree_tmp" 2>/dev/null || {
+        printf '  [x] 无法创建临时物化目录\n' >&2
+        return 1
+    }
+    if ! git -C "$root" checkout-index -a --prefix="$check_tree_tmp/" 2>/dev/null; then
+        printf '  [x] 无法把 git 索引物化到临时目录（checkout-index 失败），--staged 中止\n' >&2
+        return 1
+    fi
+    if ! verify_materialized "$root" "$check_tree_tmp"; then
+        printf '  [x] 无法可信地物化 git 索引（工作区与索引不一致，见上），--staged 中止\n' >&2
+        return 1
+    fi
+    return 0
+}
+
+# 全量自查专属：钩子配置 / 可执行位 / 钩子缺失。
+check_hooks_config() {
+    local hp hp_norm f
+    hp="$(git -C "$root" config core.hooksPath 2>/dev/null)"
+    hp_norm="${hp%/}"
+    case "$hp_norm" in
+        ./.githooks) hp_norm=".githooks" ;;
+    esac
+    if [ -n "$hp_norm" ] && [ "$hp_norm" != ".githooks" ]; then
+        case "$hp_norm" in /*|[A-Za-z]:/*)
+            if [ "$(cd "$hp_norm" 2>/dev/null && pwd)" = "$(cd "$root/.githooks" && pwd)" ]; then
+                hp_norm=".githooks"
+            fi ;;
+        esac
+    fi
+    if [ "$hp_norm" != ".githooks" ]; then
+        note "core.hooksPath 不是 .githooks（当前：${hp:-未设置}）：提交前闸门不会自动执行。跑一次 \`git config core.hooksPath .githooks\`。"
+    fi
+    case "$(uname -s 2>/dev/null)" in
+        MINGW*|MSYS*|CYGWIN*) ;;
+        *)
+            for f in .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push; do
+                [ -f "$root/$f" ] || continue
+                [ -x "$root/$f" ] ||
+                    fail "$f 没有可执行位（工作区）—— git 会静默跳过它。跑 \`chmod +x $f\`"
+            done
+            ;;
+    esac
+    for f in .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push; do
+        [ -f "$root/$f" ] || continue
+        if [ -n "$(git -C "$root" ls-files -s -- "$f" 2>/dev/null | awk '$1 != "100755"')" ]; then
+            fail "$f 在索引里不是可执行文件（100755）—— clone 到 Linux / macOS 后 git 会静默跳过这个钩子。跑 \`git update-index --chmod=+x $f\`"
+        fi
+    done
+    if [ "$hp_norm" = ".githooks" ] &&
+       { [ ! -f "$root/.githooks/pre-commit" ] ||
+         ! git -C "$root" cat-file -e :.githooks/pre-commit 2>/dev/null ||
+         [ ! -f "$root/.githooks/pre-merge-commit" ] ||
+         ! git -C "$root" cat-file -e :.githooks/pre-merge-commit 2>/dev/null ||
+         [ ! -f "$root/.githooks/pre-push" ] ||
+         ! git -C "$root" cat-file -e :.githooks/pre-push 2>/dev/null; }; then
+        fail "core.hooksPath 指向 .githooks，但 .githooks/{pre-commit,pre-merge-commit,pre-push} 有缺失（工作区或索引）—— 对应入口（commit / merge / push）的闸门不会执行（git 找不到钩子就静默跳过）。恢复它们（\`git checkout -- .githooks/\`）再继续"
+    fi
+}
+
+# 任务目录循环（plan / prd / review / journal / 切片 / 未知文件名）。
+run_task_files() {
+    local d seen="|" any s u
+    for d in "$@"; do
+        case "$seen" in *"|$d|"*) continue ;; esac
+        seen="$seen$d|"
+        any=0
+        if [ -f "$d/plan.md" ]; then
+            printf '%s\n' "检查 $d/plan.md"
+            check_plan "$d/plan.md"
+            any=1
+        fi
+        if [ -f "$d/prd.md" ]; then
+            printf '%s\n' "检查 $d/prd.md"
+            check_prd "$d/prd.md"
+            any=1
+        fi
+        if task_is_high_tier "$d"; then
+            check_review "$d"
+            any=1
+        fi
+        if [ -f "$d/journal.md" ]; then
+            printf '%s\n' "检查 $d/journal.md"
+            check_journal "$d/journal.md"
+            any=1
+        fi
+        for s in "$d"/[0-9][-_]*.md "$d"/[0-9][0-9][-_]*.md; do
+            [ -f "$s" ] || continue
+            printf '%s\n' "检查 $s"
+            check_slice "$s"
+            any=1
+        done
+        for u in "$d"/*.[mM][dD]; do
+            [ -f "$u" ] || continue
+            case "${u##*/}" in
+                plan.md|prd.md|journal.md|review.md) continue ;;
+                [0-9][0-9][-_]*.md|[0-9][-_]*.md) continue ;;
+                [0-9][0-9][0-9]*) note "$u: 三位以上数字开头，按 tasks/README.md 的约定当笔记处理，不检查"; continue ;;
+            esac
+            fail "$u: 不认识的任务文件名 —— 任务目录里只可能是 plan.md / prd.md / journal.md / review.md，或 NN-*.md 切片（NN 是 1–2 位数字）"
+            any=1
+        done
+        [ "$any" -eq 1 ] || printf '%s\n' "跳过 $d（还没有 plan.md / journal.md / NN-*.md）"
+    done
+}
+
+# ---- 增量缓存 ----
+
+get_git_dir_abs() { # $1=root
+    local gd
+    gd="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)"
+    if [ -z "$gd" ]; then
+        gd="$(git -C "$1" rev-parse --git-dir 2>/dev/null)"
+        case "$gd" in
+            '') ;;
+            /*|[A-Za-z]:/*) ;;
+            *) gd="$(cd "$1/$gd" 2>/dev/null && pwd)" ;;
+        esac
+    fi
+    printf '%s' "$gd"
+}
+
+compute_gate_fp() { # $1=root $2=materialized tree
+    local root="$1" tree="$2" f
+    {
+        printf 'gate_fp v1\n'
+        printf 'MODULE_ROOT=%s\n' "$MODULE_ROOT"
+        for f in scripts/check-gates.sh scripts/check-gates.awk \
+                 .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push \
+                 .gitattributes gate.conf; do
+            if [ -f "$tree/$f" ]; then
+                printf 'file:%s\n' "$f"
+                cat "$tree/$f"
+                printf '\n'
+            else
+                printf 'missing:%s\n' "$f"
+            fi
+        done
+    } | git -C "$root" hash-object --stdin 2>/dev/null
+}
+
+read_cache_meta() { # $1=meta file; sets META_FP / META_TREE / META_REASON
+    local file="$1" line n=0 fmt="" fp="" tree="" seen_fmt=0 seen_fp=0 seen_tree=0
+    META_FP=""; META_TREE=""; META_REASON=""
+    [ -f "$file" ] || { META_REASON="缓存不存在"; return 1; }
+    while IFS= read -r line || [ -n "$line" ]; do
+        n=$((n + 1))
+        line="${line%$CR}"
+        case "$line" in
+            format=*)
+                [ "$seen_fmt" -eq 0 ] || { META_REASON="缓存元数据损坏（第 $n 行）"; return 1; }
+                fmt="${line#format=}"; seen_fmt=1 ;;
+            gate_fp=*)
+                [ "$seen_fp" -eq 0 ] || { META_REASON="缓存元数据损坏（第 $n 行）"; return 1; }
+                fp="${line#gate_fp=}"; seen_fp=1 ;;
+            baseline_tree=*)
+                [ "$seen_tree" -eq 0 ] || { META_REASON="缓存元数据损坏（第 $n 行）"; return 1; }
+                tree="${line#baseline_tree=}"; seen_tree=1 ;;
+            *)
+                META_REASON="缓存元数据损坏（第 $n 行）"; return 1 ;;
+        esac
+    done < "$file"
+    [ "$fmt" = "1" ] || { META_REASON="缓存格式版本不匹配"; return 1; }
+    [ -n "$fp" ] && [ -n "$tree" ] || { META_REASON="缓存元数据不完整"; return 1; }
+    META_FP="$fp"; META_TREE="$tree"
+    return 0
+}
+
+scope_cache_valid() { # $1=file
+    [ -f "$1" ] || return 1
+    awk -F '\t' '
+        BEGIN { ok = 1 }
+        NR == 1 { if ($0 != "format=1") ok = 0; next }
+        NR == 2 { if ($0 != "complete=1") ok = 0; next }
+        NR > 2 {
+            if (NF != 3 || $1 != "task" || $2 == "" || $3 == "") ok = 0
+        }
+        END {
+            if (NR < 2) ok = 0
+            exit (ok ? 0 : 1)
+        }' "$1" 2>/dev/null
+}
+
+SC_NAME=(); SC_BASE=(); SC_UP=()
+scale_cache_load() { # $1=file; populates SC_NAME/SC_BASE/SC_UP (escaped names)
+    SC_NAME=(); SC_BASE=(); SC_UP=()
+    [ -f "$1" ] || return 1
+    local line n=0 kind name base up
+    while IFS= read -r line || [ -n "$line" ]; do
+        n=$((n + 1))
+        if [ "$n" -eq 1 ]; then
+            [ "$line" = "format=1" ] || return 1
+            continue
+        fi
+        if [ "$n" -eq 2 ]; then
+            [ "$line" = "complete=1" ] || return 1
+            continue
+        fi
+        [ -n "$line" ] || return 1
+        IFS=$'\t' read -r kind name base up <<< "$line" || return 1
+        [ "$kind" = "task" ] || return 1
+        [ -n "$name" ] && [ -n "$base" ] && [ -n "$up" ] || return 1
+        case "$up" in *[!0-9]*) return 1 ;; esac
+        [ "$up" -le 4 ] || return 1
+        SC_NAME+=("$name"); SC_BASE+=("$base"); SC_UP+=("$up")
+    done < "$1"
+    [ "$n" -ge 2 ] || return 1
+    return 0
+}
+
+scale_cache_write() { # $1=file
+    local i=0
+    {
+        printf 'format=1\ncomplete=1\n'
+        while [ "$i" -lt "${#SC_NAME[@]}" ]; do
+            printf 'task\t%s\t%s\t%s\n' "${SC_NAME[$i]}" "${SC_BASE[$i]}" "${SC_UP[$i]}"
+            i=$((i + 1))
+        done
+    } > "$1"
+}
+
+parse_staged_changes() { # $1=root; populates CHG_ST / CHG_P1 / CHG_P2
+    CHG_ST=(); CHG_P1=(); CHG_P2=()
+    local diff="$GATES_TMP/diff.changes" st p1 p2
+    git -C "$1" -c core.quotepath=false diff --cached --name-status -M -z \
+        --diff-filter=ACMRDT HEAD > "$diff" 2>/dev/null || return 1
+    while IFS= read -r -d '' st; do
+        case "$st" in
+            A|M|D|T)
+                IFS= read -r -d '' p1 || return 1
+                p2=""
+                ;;
+            R*|C*)
+                IFS= read -r -d '' p1 || return 1
+                IFS= read -r -d '' p2 || return 1
+                ;;
+            *) return 1 ;;
+        esac
+        case "$st" in
+            A*) st=A ;;
+            M*) st=M ;;
+            D*) st=D ;;
+            T*) st=T ;;
+            R*) st=R ;;
+            C*) st=C ;;
+            *) return 1 ;;
+        esac
+        CHG_ST+=("$st"); CHG_P1+=("$p1"); CHG_P2+=("$p2")
+    done < "$diff"
+    return 0
+}
+
+paths_safe_for_incr() {
+    local i=0 p
+    while [ "$i" -lt "${#CHG_ST[@]}" ]; do
+        for p in "${CHG_P1[$i]}" "${CHG_P2[$i]}"; do
+            [ -n "$p" ] || continue
+            case "$p" in
+                *$'\n'*|*$'\r'*|*$'\t'*|*\\*|*'*'*|*'?'*|*'['*|:*) return 1 ;;
+            esac
+        done
+        i=$((i + 1))
+    done
+    return 0
+}
+
+CHG_ST=(); CHG_P1=(); CHG_P2=()
+CHG_HAS_IGNORE=0; CHG_HAS_TARGET=0; CHG_ARCH=0; CHG_LINKS=0
+CHG_ADR=0; CHG_DOCS=0; CHG_ANCHORS=0; CHG_NONTASK=0; CHG_MOD_ADD=0
+INCR_TARGETS_FILE=""
+
+compute_incremental_flags() {
+    local i=0 st p1 p2 pp target mr has_doc is_adr is_ign is_arch
+    CHG_HAS_IGNORE=0; CHG_HAS_TARGET=0; CHG_ARCH=0; CHG_LINKS=0
+    CHG_ADR=0; CHG_DOCS=0; CHG_ANCHORS=0; CHG_NONTASK=0; CHG_MOD_ADD=0
+    [ -n "$INCR_TARGETS_FILE" ] || INCR_TARGETS_FILE="$GATES_TMP/incr.targets"
+    : > "$INCR_TARGETS_FILE"
+    mr="${MODULE_ROOT%/}"
+    while [ "$i" -lt "${#CHG_ST[@]}" ]; do
+        st="${CHG_ST[$i]}"; p1="${CHG_P1[$i]}"; p2="${CHG_P2[$i]}"
+        target=""
+        case "$st" in
+            A|M|T) target="$p1" ;;
+            R|C) target="$p2" ;;
+        esac
+        if [ -n "$target" ]; then
+            CHG_HAS_TARGET=1
+            printf '%s\n' "$target" >> "$INCR_TARGETS_FILE"
+        fi
+        has_doc=0; is_adr=0; is_ign=0; is_arch=0
+        for pp in "$p1" "$p2"; do
+            [ -n "$pp" ] || continue
+            case "$pp" in .gitignore|.gitattributes) is_ign=1 ;; esac
+            is_doc_path "$pp" && has_doc=1
+            case "$pp" in tasks/*) ;; *) CHG_NONTASK=1 ;; esac
+            case "$pp" in docs/adr/*) is_adr=1 ;; esac
+            case "$pp" in "$mr"/*) CHG_MOD_ADD=$((CHG_MOD_ADD + 1)) ;; esac
+            # 任何路径的存在性变化（新增 / 删除 / 重命名 / 复制 / 换类型）都可能让
+            # 模块表里声明的路径（不限于 MODULE_ROOT 内）消失或出现，保守重跑架构检查
+            # ——检查本身便宜。架构表自身修改也要重跑。
+            case "$pp" in docs/architecture.md) is_arch=1 ;; esac
+            case "$st" in A|D|R|C|T) is_arch=1 ;; esac
+        done
+        [ "$is_ign" -eq 1 ] && CHG_HAS_IGNORE=1
+        [ "$has_doc" -eq 1 ] && CHG_DOCS=1
+        [ "$is_adr" -eq 1 ] && CHG_ADR=1
+        [ "$is_arch" -eq 1 ] && CHG_ARCH=1
+        if [ "$st" != M ] || [ "$has_doc" -eq 1 ]; then
+            CHG_LINKS=1
+        fi
+        if [ -n "$target" ]; then
+            case "$target" in *.md) ;; *) CHG_ANCHORS=1 ;; esac
+        fi
+        if [ "$is_adr" -eq 1 ]; then
+            case "$st" in A|D|R|C) CHG_ANCHORS=1 ;; esac
+        fi
+        i=$((i + 1))
+    done
+    if worktree_has_exist_change "$root"; then
+        CHG_ARCH=1
+    fi
+}
+
+tasks_worktree_dirty() { # $1=root
+    [ -n "$(git -C "$1" status --porcelain --untracked-files=all -- tasks 2>/dev/null)" ]
+}
+
+# 工作区相对索引的删除 / 重命名 / 换类型：check_architecture 的规则 1 读的是
+# 工作区存在性，所以未暂存的删除也能让已声明路径消失。增量时保守触发架构重跑。
+worktree_has_exist_change() { # $1=root
+    [ -n "$(git -C "$1" -c core.quotepath=false diff --name-status -M --diff-filter=DRTC -- 2>/dev/null)" ]
+}
+
+cache_write_from_file() { # $1=src $2=dest
+    local src="$1" dest="$2" tmp
+    mkdir -p "$CACHE_DIR" 2>/dev/null || return 1
+    tmp="$CACHE_DIR/.tmp.$$.$(basename "$dest")"
+    if cp "$src" "$tmp" 2>/dev/null && mv "$tmp" "$dest" 2>/dev/null; then
+        return 0
+    fi
+    rm -f "$tmp" 2>/dev/null || true
+    return 1
+}
+
+cache_write_complete0() { # $1=dest
+    local dest="$1" tmp
+    mkdir -p "$CACHE_DIR" 2>/dev/null || return 1
+    tmp="$CACHE_DIR/.tmp.$$.$(basename "$dest")"
+    if printf 'format=1\ncomplete=0\n' > "$tmp" 2>/dev/null && mv "$tmp" "$dest" 2>/dev/null; then
+        return 0
+    fi
+    rm -f "$tmp" 2>/dev/null || true
+    return 1
+}
+
 # ---------------------------------------------------------------- 主流程
 
 main() {
+    if [ "${1:-}" = "--_gate-item" ]; then
+        shift
+        local _fn="${1:-}"
+        [ "$#" -gt 0 ] && shift
+        [ "${1:-}" = "--" ] && shift
+        root="${GATE_W_ROOT:-}"
+        root_pwd="${GATE_W_ROOT_PWD:-$root}"
+        invoke_pwd="${GATE_W_INVOKE_PWD:-$root}"
+        check_tree_tmp="${GATE_W_TREE:-}"
+        AWK_PROG="${GATE_W_AWK:-}"
+        MODULE_ROOT="${GATE_W_MODULE_ROOT:-src}"
+        staged="${GATE_W_STAGED:-0}"
+        GATE_PATHLIST="${GATE_W_PATHLIST:-}"
+        SCOPE_CACHE_OUT="${GATE_W_SCOPE_OUT:-}"
+        SCALE_CACHE_OUT="${GATE_W_SCALE_OUT:-}"
+        local _fn_rc=0
+        "$_fn" "$@"
+        _fn_rc=$?
+        if [ -n "${GATE_W_MARKER:-}" ]; then
+            printf '%s\n' "$_fn_rc" > "$GATE_W_MARKER" 2>/dev/null || true
+        fi
+        exit "$_fn_rc"
+    fi
+
     local staged=0
+    local incremental=0
     local debt_only=0
     local task_args=()
 
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --staged) staged=1 ;;
+            --incremental) incremental=1 ;;
             --debt) debt_only=1 ;;
             -h|--help) usage; exit 0 ;;
             --) shift; break ;;
@@ -1369,13 +2541,15 @@ main() {
     done
     while [ "$#" -gt 0 ]; do task_args+=("$1"); shift; done
 
-    local root
-    # 调用时的 cwd：命令行里点名的任务目录按它解析（脚本随后会 cd 到仓库根/临时树）。
+    if [ "$incremental" -eq 1 ] && [ "$staged" -ne 1 ]; then
+        printf '%s\n' '--incremental 只能与 --staged 同时使用（它只影响索引检查）。' >&2
+        exit 2
+    fi
+
+    local root invoke_pwd root_pwd
     invoke_pwd="$(pwd)"
     root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
     [ -n "$root" ] || root="$(cd "$(dirname "$0")/.." && pwd)"
-    # git 给的是 `D:/…`，bash 的 pwd 给的是 `/d/…` —— 两种写法不能直接比前缀。
-    # 统一成 bash 的写法，下面把点名路径折成仓库相对路径时才不会漏。
     root_pwd="$(cd "$root" && pwd)"
 
     if [ "$debt_only" -eq 1 ]; then
@@ -1384,131 +2558,232 @@ main() {
         exit $?
     fi
 
-    # 判定逻辑在 check-gates.awk，与本脚本同目录。脚本自身始终取工作区版本
-    # （钩子调的也是工作区的 scripts/check-gates.sh），所以要在 cd 进临时树之前解析。
     AWK_PROG="$(cd "$(dirname "$0")" && pwd)/check-gates.awk"
     if [ ! -f "$AWK_PROG" ]; then
         printf '找不到 %s —— 它与 check-gates.sh 必须放在一起\n' "$AWK_PROG" >&2
         exit 2
     fi
 
+    # gate.conf：staged 从索引读（未暂存的配置改动不生效），全量读工作区。
+    local conf_path=""
     if [ "$staged" -eq 1 ]; then
-        # 内容必须取自索引。只拿 git diff --cached 的文件名、却读工作区，会在
-        # 「已暂存的是坏内容、工作区已修好」时放行，反方向则误拦一次合法提交。
-        #
-        # 物化的是**整个索引**，不是这次改动的那几个文件：检查会问「某个这次没动的
-        # 文件在不在」（T2/T3 的 review.md、plan.md 里的档位都是这种），只物化 diff
-        # 会让这类问题一律得到「文件不存在」——该拦的漏掉，不该拦的拦住。
-        #
-        # 凡是**列文件名**的 git 调用都带 -c core.quotepath=false：这个设置存在
-        # .git/config 里，不随 clone 走。少了它，clone 回来的仓库里中文名路径会被
-        # 引号+八进制转义，case 匹配失配 —— 那些文件会静默逃过全部检查。
-        #
-        # 物化目标用全局变量：它要在 main 返回之后仍然可见（EXIT trap 在这个
-        # 目录的父目录上），用 local 会在 set -u 下变成未绑定变量。
-        # 直接建在 $GATES_TMP 下：一个临时目录、一个 EXIT trap。
-        check_tree_tmp="$GATES_TMP/tree"
-        mkdir -p "$check_tree_tmp"
-        # 物化失败必须硬停：否则会在一个空临时树里继续跑，每个任务目录都报
-        # 「缺 plan.md / journal.md」——一堆假违规比一句报错难查得多。
-        if ! git -C "$root" checkout-index -a --prefix="$check_tree_tmp/" 2>/dev/null; then
-            printf '  [x] 无法把 git 索引物化到临时目录（checkout-index 失败），--staged 中止\n' >&2
-            exit 2
+        if git -C "$root" cat-file -e ":gate.conf" 2>/dev/null; then
+            conf_path="$GATES_TMP/gate.conf.index"
+            if ! git -C "$root" show ":gate.conf" > "$conf_path" 2>/dev/null; then
+                printf '  [x] 配置错误: gate.conf: 无法从索引读取\n' >&2
+                exit 2
+            fi
         fi
-        # 物化结果必须**逐条核对**，两件事：
-        #   1. 存在性——checkout-index 跳过 skip-worktree（稀疏检出就靠这个位），
-        #      被跳过的 plan.md / 任务目录从视野里整个消失，提交照进；
-        #   2. 内容——checkout-index **会套 smudge 过滤器**（索引 blob 是 `AAA`，
-        #      物化出来可以是 `BBB`），于是检查器读的是被洗白的那份。
-        # 任一不符就中止（exit 2）：在不可信的副本上给出的「通过」没有意义。
-        if ! verify_materialized "$root" "$check_tree_tmp"; then
-            printf '  [x] 无法可信地物化 git 索引（工作区与索引不一致，见上），--staged 中止\n' >&2
-            exit 2
-        fi
-        cd "$check_tree_tmp" || exit 2
     else
+        [ -f "$root/gate.conf" ] && conf_path="$root/gate.conf"
+    fi
+    load_gate_conf "$conf_path" "gate.conf" || exit 2
+    conf_resolve_total
+    init_items
+
+    RUN_ITEM_PATHLIST=""
+    RUN_ITEM_SCOPE_OUT="$GATES_TMP/scope.new"
+    RUN_ITEM_SCALE_OUT="$GATES_TMP/scale.new"
+    INCR_TARGETS_FILE="$GATES_TMP/incr.targets"
+    CACHE_DIR=""
+    CURRENT_GATE_FP=""
+    INDEX_TREE=""
+    HEAD_TREE=""
+    TASKS_DIRTY=0
+    INCREMENTAL_ACTIVE=0
+    SCOPE_CACHE_KEEP=0
+    SCALE_CACHE_KEEP=0
+    SCOPE_CACHE_FRESH=0
+    SCALE_CACHE_FRESH=0
+
+    if [ "$staged" -eq 1 ]; then
+        if [ "$incremental" -eq 1 ]; then
+            printf '[i] 运行模式：--staged --incremental\n'
+        else
+            printf '[i] 运行模式：--staged（全量）\n'
+        fi
+    else
+        printf '[i] 运行模式：全量自查\n'
+    fi
+
+    TOTAL_START_MS="$(now_ms)"
+
+    if [ "$staged" -eq 1 ]; then
+        check_tree_tmp="$GATES_TMP/tree"
+        run_item prepare prepare_index || true
+        if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+        if [ "$LAST_ITEM_RC" -ne 0 ]; then finish_run 2; fi
+        cd "$check_tree_tmp" || exit 2
+        INDEX_TREE="$(git -C "$root" write-tree 2>/dev/null || true)"
+        HEAD_TREE="$(git -C "$root" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null || true)"
+        CURRENT_GATE_FP="$(compute_gate_fp "$root" "$check_tree_tmp" 2>/dev/null || true)"
+        local gd
+        gd="$(get_git_dir_abs "$root")"
+        [ -n "$gd" ] && CACHE_DIR="$gd/gate-cache"
+        tasks_worktree_dirty "$root" && TASKS_DIRTY=1 || TASKS_DIRTY=0
+    else
+        record_skip prepare "全量模式无需物化索引"
         cd "$root" || exit 2
     fi
 
-    # 闸门 B：残留扫描。--staged 查索引，全量查工作区
-    check_gate_b "$staged" "$root"
-
-    # 债务标记：有意留下的简化必须有升级触发。两种模式都跑
-    check_debt "$staged" "$root"
-
-    # 架构：模块表 vs 实际目录。仓库状态不变量，两种模式都跑
-    check_architecture "$staged" "$root"
-
-    # 文档内相对引用 + ADR 互链：都是「仓库状态」不变量，和具体任务无关
-    if [ "$staged" -eq 0 ]; then
-        local hp
-        hp="$(git -C "$root" config core.hooksPath 2>/dev/null)"
-        # 归一化后再比：`.githooks/` / `./.githooks` / 绝对路径都指向同一个目录，
-        # 字符串全等会把它们判成「没装钩子」，然后一条提示就放过去了。
-        hp_norm="${hp%/}"
-        case "$hp_norm" in
-            ./.githooks) hp_norm=".githooks" ;;
-        esac
-        if [ -n "$hp_norm" ] && [ "$hp_norm" != ".githooks" ]; then
-            # 绝对路径指向本仓库的 .githooks 也算装好了
-            case "$hp_norm" in /*|[A-Za-z]:/*)
-                if [ "$(cd "$hp_norm" 2>/dev/null && pwd)" = "$(cd "$root/.githooks" && pwd)" ]; then
-                    hp_norm=".githooks"
-                fi ;;
-            esac
+    if [ "$incremental" -eq 1 ]; then
+        local inc_reason=""
+        if [ -z "$CACHE_DIR" ]; then
+            inc_reason="取不到 .git 目录"
+        elif [ ! -d "$CACHE_DIR" ]; then
+            inc_reason="缓存不存在（首次提交或从未通过全量检查）"
+        elif ! read_cache_meta "$CACHE_DIR/meta"; then
+            inc_reason="$META_REASON"
+        elif [ -z "$CURRENT_GATE_FP" ]; then
+            inc_reason="无法计算 gate_fp"
+        elif [ "$META_FP" != "$CURRENT_GATE_FP" ]; then
+            inc_reason="闸门机制/配置/.gitattributes/MODULE_ROOT 变化（gate_fp 不一致）"
+        elif [ -z "$HEAD_TREE" ]; then
+            inc_reason="尚无 HEAD（首次提交），先全量建立基线"
+        elif [ "$HEAD_TREE" != "$META_TREE" ]; then
+            inc_reason="HEAD 树与基线树不一致（切分支/切换提交/历史变化）"
+        elif [ -z "$INDEX_TREE" ]; then
+            inc_reason="git write-tree 失败（索引有未合并条目？）"
+        elif [ "${#task_args[@]}" -gt 0 ]; then
+            inc_reason="显式指定任务目录，退回全量"
+        elif ! parse_staged_changes "$root"; then
+            inc_reason="无法解析索引改动（git diff 失败或未知状态）"
+        elif ! paths_safe_for_incr; then
+            inc_reason="改动路径含特殊字符，保守退回全量"
         fi
-        if [ "$hp_norm" != ".githooks" ]; then
-            note "core.hooksPath 不是 .githooks（当前：${hp:-未设置}）：提交前闸门不会自动执行。跑一次 \`git config core.hooksPath .githooks\`。"
-        fi
-        # 可执行位：clone 到 Linux / macOS 后，没有 +x 的钩子 git 会静默跳过。
-        # 检查的是**索引里的 mode**，这个跨平台有意义——Windows 上 worktree 的 +x
-        # 没有意义，但把 `100644` 提交出去，别人 clone 后钩子就不执行。所以这段
-        # 不按 uname 跳过。
-        # 工作区的 +x：索引 mode 对但工作区被 chmod -x 时（未暂存），git 也不会执行钩子。
-        # 只在 POSIX 上判断（Windows 没有这个概念）。
-        case "$(uname -s 2>/dev/null)" in
-            MINGW*|MSYS*|CYGWIN*) ;;
-            *)
-                for f in .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push; do
-                    [ -f "$root/$f" ] || continue
-                    [ -x "$root/$f" ] ||
-                        fail "$f 没有可执行位（工作区）—— git 会静默跳过它。跑 \`chmod +x $f\`"
-                done
-                ;;
-        esac
-        for f in .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push; do
-            [ -f "$root/$f" ] || continue
-            if [ -n "$(git -C "$root" ls-files -s -- "$f" 2>/dev/null | awk '$1 != "100755"')" ]; then
-                fail "$f 在索引里不是可执行文件（100755）—— clone 到 Linux / macOS 后 git 会静默跳过这个钩子。跑 \`git update-index --chmod=+x $f\`"
-            fi
-        done
-        if [ "$hp_norm" = ".githooks" ] &&
-           { [ ! -f "$root/.githooks/pre-commit" ] ||
-             ! git -C "$root" cat-file -e :.githooks/pre-commit 2>/dev/null ||
-             [ ! -f "$root/.githooks/pre-merge-commit" ] ||
-             ! git -C "$root" cat-file -e :.githooks/pre-merge-commit 2>/dev/null ||
-             [ ! -f "$root/.githooks/pre-push" ] ||
-             ! git -C "$root" cat-file -e :.githooks/pre-push 2>/dev/null; }; then
-            # 钩子被删了但配置还指着它 —— 这时候「配置正确」是假象，闸门一次都不会跑。
-            # 只提示不够：这是**最后一个**能发现「钩子缺失」的地方（提交时的核对只看
-            # 得到下一次 commit；merge 闸门与可执行位各有独立入口）。
-            fail "core.hooksPath 指向 .githooks，但 .githooks/{pre-commit,pre-merge-commit,pre-push} 有缺失（工作区或索引）—— 对应入口（commit / merge / push）的闸门不会执行（git 找不到钩子就静默跳过）。恢复它们（\`git checkout -- .githooks/\`）再继续"
+        if [ -z "$inc_reason" ]; then
+            INCREMENTAL_ACTIVE=1
+            compute_incremental_flags
+            printf '[i] 增量模式：基线树 %s，本次改动 %s 个文件\n' "$META_TREE" "${#CHG_ST[@]}"
+        else
+            INCREMENTAL_ACTIVE=0
+            printf '[i] 增量模式不可用：%s，退回全量 --staged 检查\n' "$inc_reason"
         fi
     fi
 
-    check_links "$staged"
-    check_adr
-    check_doc_counts "$staged"
-    # 代码里的 `决策: ADR-NNNN` 锚点：只提示，不影响退出码
-    check_anchors "$staged" "$root"
+    # 闸门 B
+    if [ "$INCREMENTAL_ACTIVE" -eq 1 ]; then
+        if [ "$CHG_HAS_IGNORE" -eq 1 ]; then
+            RUN_ITEM_PATHLIST=""
+            printf '[i] 重跑 gate_b（.gitignore/.gitattributes 变化，排除/属性口径变化）\n'
+            run_item gate_b check_gate_b "$staged" "$root" || true
+        elif [ "$CHG_HAS_TARGET" -eq 1 ]; then
+            RUN_ITEM_PATHLIST="$INCR_TARGETS_FILE"
+            printf '[i] 重跑 gate_b（扫描本次新增/修改的目标路径）\n'
+            run_item gate_b check_gate_b "$staged" "$root" || true
+        else
+            record_skip gate_b "本次无新增或修改文件"
+        fi
+    else
+        RUN_ITEM_PATHLIST=""
+        run_item gate_b check_gate_b "$staged" "$root" || true
+    fi
+    RUN_ITEM_PATHLIST=""
+    if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+
+    # 债务标记
+    if [ "$INCREMENTAL_ACTIVE" -eq 1 ]; then
+        if [ "$CHG_HAS_IGNORE" -eq 1 ]; then
+            RUN_ITEM_PATHLIST=""
+            printf '[i] 重跑 debt（.gitignore/.gitattributes 变化，排除/属性口径变化）\n'
+            run_item debt check_debt "$staged" "$root" || true
+        elif [ "$CHG_HAS_TARGET" -eq 1 ]; then
+            RUN_ITEM_PATHLIST="$INCR_TARGETS_FILE"
+            printf '[i] 重跑 debt（扫描本次新增/修改的目标路径）\n'
+            run_item debt check_debt "$staged" "$root" || true
+        else
+            record_skip debt "本次无新增或修改文件"
+        fi
+    else
+        RUN_ITEM_PATHLIST=""
+        run_item debt check_debt "$staged" "$root" || true
+    fi
+    RUN_ITEM_PATHLIST=""
+    if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+
+    # 架构
+    if [ "$INCREMENTAL_ACTIVE" -eq 1 ]; then
+        if [ "$CHG_HAS_IGNORE" -eq 1 ]; then
+            printf '[i] 重跑 architecture（.gitignore/.gitattributes 变化）\n'
+            run_item architecture check_architecture "$staged" "$root" || true
+        elif [ "$CHG_ARCH" -eq 1 ]; then
+            printf '[i] 重跑 architecture（架构表或模块目录集合变化）\n'
+            run_item architecture check_architecture "$staged" "$root" || true
+        else
+            record_skip architecture "架构表与模块目录未变"
+        fi
+    else
+        run_item architecture check_architecture "$staged" "$root" || true
+    fi
+    if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+
+    # 钩子/配置检查（仅全量）
+    if [ "$staged" -eq 1 ]; then
+        record_skip hooks "仅全量模式（pre-commit 已核对五个机制文件）"
+    else
+        run_item hooks check_hooks_config || true
+        if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+    fi
+
+    # 文档内相对引用
+    if [ "$INCREMENTAL_ACTIVE" -eq 1 ]; then
+        if [ "$CHG_HAS_IGNORE" -eq 1 ]; then
+            printf '[i] 重跑 links（.gitignore/.gitattributes 变化）\n'
+            run_item links check_links "$staged" || true
+        elif [ "$CHG_LINKS" -eq 1 ]; then
+            printf '[i] 重跑 links（活文档或文件集合变化）\n'
+            run_item links check_links "$staged" || true
+        else
+            record_skip links "活文档与文件集合未变"
+        fi
+    else
+        run_item links check_links "$staged" || true
+    fi
+    if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+
+    # ADR
+    if [ "$INCREMENTAL_ACTIVE" -eq 1 ]; then
+        if [ "$CHG_ADR" -eq 1 ]; then
+            printf '[i] 重跑 adr（docs/adr 变化）\n'
+            run_item adr check_adr || true
+        else
+            record_skip adr "docs/adr 未变"
+        fi
+    else
+        run_item adr check_adr || true
+    fi
+    if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+
+    # fixture 项数
+    if [ "$INCREMENTAL_ACTIVE" -eq 1 ]; then
+        if [ "$CHG_DOCS" -eq 1 ]; then
+            printf '[i] 重跑 doc_counts（活文档变化）\n'
+            run_item doc_counts check_doc_counts "$staged" || true
+        else
+            record_skip doc_counts "活文档未变"
+        fi
+    else
+        run_item doc_counts check_doc_counts "$staged" || true
+    fi
+    if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+
+    # 决策锚点
+    if [ "$INCREMENTAL_ACTIVE" -eq 1 ]; then
+        if [ "$CHG_ANCHORS" -eq 1 ]; then
+            printf '[i] 重跑 anchors（非 md 文件或 ADR 文件名变化）\n'
+            run_item anchors check_anchors "$staged" "$root" || true
+        else
+            record_skip anchors "非 md 文件与 ADR 文件名未变"
+        fi
+    else
+        run_item anchors check_anchors "$staged" "$root" || true
+    fi
+    if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
 
     # 要检查哪些任务目录
     local dirs=()
-    local d p rest st p1 p2 np
+    local d p rest st p1 p2 np arch_rename
     if [ "${#task_args[@]}" -gt 0 ]; then
-        # 参数按**调用时**的 cwd 解析。脚本后面会 cd 到仓库根，
-        # 从子目录用相对路径点名（`cd docs && ../scripts/check-gates.sh ../tasks/x`）
-        # 就会找不到——那时 ../tasks/x 是相对 docs 的，不是相对仓库根。
         local a rel
         for a in "${task_args[@]}"; do
             case "$a" in
@@ -1526,38 +2801,29 @@ main() {
             if [ -d "$rel" ]; then dirs+=("$rel"); else fail "找不到任务目录: $a"; fi
         done
     elif [ "$staged" -eq 1 ]; then
-        # D 也要算：只删 review.md 的那次提交同样得查那个任务目录，
-        # 不然「T2/T3 必须有 review.md」在删除路径上是空的。
         while IFS=$'\t' read -r st p1 p2; do
-            # 重命名/复制时第二列是目标路径；其余状态只有一列。
             case "$st" in R*|C*) np="$p2" ;; *) np="$p1" ;; esac
             [ -n "${np:-}" ] || continue
-
-            # 拍平检测要放在重命名豁免**之前**：`git mv tasks/x tasks/_archive`
-            # 在 _archive 不存在时正是 R100——跳过 R100 就会把这种归档方式放过去，
-            # 而那层的文件从此不在任何全量检查的覆盖里。
-            #
-            # 注意 case 的 `*` 会跨 `/`：不能写 `tasks/_archive/*.md`——那会把
-            # `tasks/_archive/<任务>/journal.md` 也匹配上，正常归档全被判成拍平。
             case "$np" in
                 tasks/_archive/*)
                     rest="${np#tasks/_archive/}"
                     case "$rest" in
-                        */*) : ;;   # 正常归档：<任务>/<文件>
+                        */*) : ;;
                         *)
                             fail "$np: tasks/_archive/ 顶层不该有文件——归档要 'mkdir -p tasks/_archive' 之后再 git mv，见 tasks/README.md 的「归档」"
                             continue ;;
                     esac ;;
             esac
-
-            # 纯重命名 / 纯复制（内容一字未变）不算改动。归档就是把任务目录挪进
-            # tasks/_archive/，文件本身没变；按内容查会把「归档」这个被推荐的动作
-            # 本身判红（旧格式的任务目录一归档就 60 条违规）。
-            case "$st" in R100|C100) continue ;; esac
-
+            if [ "$st" = R100 ] || [ "$st" = C100 ]; then
+                # 纯重命名 / 复制只放行归档场景（旧路径在 tasks/ 下、新路径在
+                # tasks/_archive/ 下）。其余（例如把外部文件 git mv 成任务目录里
+                # 的未知文件名）要照常进 task_files 查任务文件名。
+                arch_rename=0
+                case "$p1" in tasks/*) arch_rename=1 ;; esac
+                case "$p2" in tasks/_archive/*) ;; *) arch_rename=0 ;; esac
+                [ "$arch_rename" -eq 1 ] && continue
+            fi
             case "$np" in
-                # 归档过的任务在 tasks/_archive/<任务>/ 下，比在飞的深一层。
-                # 改到它照样要查——「跳过」只针对全量自查，不是免检。
                 tasks/_archive/*/*)
                     rest="${np#tasks/_archive/}"
                     dirs+=("tasks/_archive/${rest%%/*}") ;;
@@ -1569,10 +2835,6 @@ main() {
             esac
         done < "$(git -c core.quotepath=false -C "$root" diff --cached --name-status -M --diff-filter=ACMRD 2>/dev/null | feed)"
     else
-        # `tasks/_archive/` 里**直接躺着 .md 文件**说明归档方式用错了：
-        # `git mv tasks/x tasks/_archive/` 在 _archive 不存在时会把任务目录改名成
-        # `_archive`，文件被拍平到这一层。拍平之后全量自查会把它整个跳过——
-        # 那些文件从此不在任何全量检查的覆盖里（--staged 碰到才会查）。
         for f in tasks/_archive/*.md; do
             [ -f "$f" ] || continue
             fail "$f: tasks/_archive/ 顶层不该有文件——归档要 'mkdir -p tasks/_archive' 之后再 git mv，见 tasks/README.md 的「归档」"
@@ -1580,84 +2842,165 @@ main() {
         done
         for d in tasks/*/; do
             [ -d "$d" ] || continue
-            # _template 是模板；_archive 是已完成并归档的（tasks/ 只放在飞的）。
-            # 归档目录不是一个任务目录，它的子目录也不在 tasks/*/ 这一层——
-            # 但留着这句，免得以后有人往 _archive/ 顶层放文件时被当成任务。
             case "$d" in tasks/_template/|tasks/_archive/) continue ;; esac
             dirs+=("${d%/}")
         done
     fi
 
-    # 规模底线：只在 --staged 有意义（要有「这次提交」这个基准）
-    check_scale "$staged" "$root" ${dirs[@]+"${dirs[@]}"}
-
-    # 计划里的文件已被提交、但这个 T2/T3 任务还没有裁决单 —— 说明「先提交代码、
-    # 后补审查」。归属靠 plan.md 的「相关文件」：它机器可读，而「哪次提交属于哪个
-    # 任务」看不出来。多次提交里只要有一次命中，审查就来不及了。
-    if [ "$staged" -eq 1 ]; then
-        check_review_by_scope "$root"
+    # 规模底线
+    if [ "$staged" -ne 1 ]; then
+        record_skip scale "仅 --staged 检查"
+    elif git -C "$root" diff --cached --quiet -- "${MODULE_ROOT%/}" 2>/dev/null; then
+        record_skip scale "本次无模块根代码改动"
+        if [ "$INCREMENTAL_ACTIVE" -eq 1 ] && [ "$TASKS_DIRTY" -eq 0 ]; then
+            SCALE_CACHE_KEEP=1
+        fi
+    else
+        local scale_run_exact=1 scale_reason=""
+        if [ "$INCREMENTAL_ACTIVE" -eq 1 ] && [ "$TASKS_DIRTY" -eq 0 ]; then
+            if scale_cache_load "$CACHE_DIR/scale.cache"; then
+                local match_ok=1 cur_n any4 k j0 found idx0 new_up
+                local -a cur_names=()
+                for d in "$root"/tasks/*/; do
+                    d="${d%/}"; d="${d#"$root"/}"
+                    case "$d" in tasks/_template) continue ;; esac
+                    [ -f "$root/$d/plan.md" ] || continue
+                    task_is_high_tier "$d" && continue
+                    cur_names+=("$(escape_field "$d")")
+                done
+                [ "${#cur_names[@]}" -eq "${#SC_NAME[@]}" ] || match_ok=0
+                k=0
+                while [ "$match_ok" -eq 1 ] && [ "$k" -lt "${#cur_names[@]}" ]; do
+                    found=0; idx0=-1; j0=0
+                    while [ "$j0" -lt "${#SC_NAME[@]}" ]; do
+                        if [ "${SC_NAME[$j0]}" = "${cur_names[$k]}" ]; then
+                            found=$((found + 1)); idx0=$j0
+                        fi
+                        j0=$((j0 + 1))
+                    done
+                    if [ "$found" -ne 1 ]; then match_ok=0; break; fi
+                    new_up=$(( SC_UP[$idx0] + CHG_MOD_ADD ))
+                    [ "$new_up" -gt 4 ] && new_up=4
+                    SC_UP[$idx0]="$new_up"
+                    k=$((k + 1))
+                done
+                cur_n="$(count_code_changes "" "$root")"
+                any4=0
+                j0=0
+                while [ "$j0" -lt "${#SC_UP[@]}" ]; do
+                    [ "${SC_UP[$j0]}" -ge 4 ] && any4=1
+                    j0=$((j0 + 1))
+                done
+                if [ "$match_ok" -ne 1 ]; then
+                    scale_reason="规模缓存与当前任务不一致，精确计算"
+                elif [ "$cur_n" -ge 4 ]; then
+                    scale_reason="本次改动计数 ≥ 4，精确复核"
+                elif [ "$any4" -eq 1 ]; then
+                    scale_reason="累计上界达到 4，精确复核"
+                else
+                    scale_run_exact=0
+                    scale_cache_write "$RUN_ITEM_SCALE_OUT"
+                    SCALE_CACHE_FRESH=1
+                    record_skip scale "增量缓存上界 < 4（已累加上限）"
+                fi
+            else
+                scale_reason="规模缓存缺失或损坏，精确计算"
+            fi
+        elif [ "$INCREMENTAL_ACTIVE" -eq 1 ] && [ "$TASKS_DIRTY" -eq 1 ]; then
+            scale_reason="任务子树或工作区 tasks 变化，精确计算"
+        fi
+        if [ "$scale_run_exact" -eq 1 ]; then
+            rm -f "$RUN_ITEM_SCALE_OUT"
+            if [ "$INCREMENTAL_ACTIVE" -eq 1 ]; then
+                printf '[i] 重跑 scale（%s）\n' "${scale_reason:-依赖变化}"
+            fi
+            run_item scale check_scale "$staged" "$root" ${dirs[@]+"${dirs[@]}"} || true
+            if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+            if [ -f "$RUN_ITEM_SCALE_OUT" ]; then SCALE_CACHE_FRESH=1; fi
+        fi
     fi
 
-    # 去重后逐个检查
-    local seen="|"
-    for d in ${dirs[@]+"${dirs[@]}"}; do
-        case "$seen" in *"|$d|"*) continue ;; esac
-        seen="$seen$d|"
-        local any=0
-        if [ -f "$d/plan.md" ]; then
-            printf '%s\n' "检查 $d/plan.md"
-            check_plan "$d/plan.md"
-            any=1
+    # 审查归属
+    if [ "$staged" -ne 1 ]; then
+        record_skip review_by_scope "仅 --staged 检查"
+    else
+        local scope_run_full=0 scope_run_cached=0 scope_reason=""
+        if [ "$INCREMENTAL_ACTIVE" -ne 1 ]; then
+            scope_run_full=1
+        elif [ "$CHG_NONTASK" -eq 0 ]; then
+            record_skip review_by_scope "本次无任务外文件改动"
+            [ "$TASKS_DIRTY" -eq 0 ] && SCOPE_CACHE_KEEP=1
+        elif [ "$TASKS_DIRTY" -eq 1 ]; then
+            scope_run_full=1
+            scope_reason="任务子树或工作区 tasks 变化，重建范围表"
+        elif scope_cache_valid "$CACHE_DIR/scope.cache"; then
+            scope_run_cached=1
+        else
+            scope_run_full=1
+            scope_reason="范围缓存缺失或损坏，重建范围表"
         fi
-        if [ -f "$d/prd.md" ]; then
-            printf '%s\n' "检查 $d/prd.md"
-            check_prd "$d/prd.md"
-            any=1
+        if [ "$scope_run_full" -eq 1 ]; then
+            rm -f "$RUN_ITEM_SCOPE_OUT"
+            if [ "$INCREMENTAL_ACTIVE" -eq 1 ]; then
+                printf '[i] 重跑 review_by_scope（%s）\n' "${scope_reason:-依赖变化}"
+            fi
+            run_item review_by_scope check_review_by_scope "$root" || true
+            if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+            if [ -f "$RUN_ITEM_SCOPE_OUT" ]; then SCOPE_CACHE_FRESH=1; fi
+        elif [ "$scope_run_cached" -eq 1 ]; then
+            printf '[i] 重跑 review_by_scope（使用缓存范围表匹配本次改动）\n'
+            run_item review_by_scope check_review_by_scope_cached "$root" "$CACHE_DIR/scope.cache" || true
+            if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+            SCOPE_CACHE_KEEP=1
         fi
-        # T2 / T3 的审查必须换人做，产出裁决单（见 docs/agents/任务分级.md）。
-        # 独立于 plan.md 是否存在——档位也可能只写在切片里。
-        if task_is_high_tier "$d"; then
-            check_review "$d"
-            any=1
-        fi
-        if [ -f "$d/journal.md" ]; then
-            printf '%s\n' "检查 $d/journal.md"
-            check_journal "$d/journal.md"
-            any=1
-        fi
-        # 切片 / 决策条目：NN-*.md，NN 是 1–2 位数字（见 tasks/README.md）。
-        # 同时认下划线分隔（`01_a.md`）——只认短横线的话，改个名字就整条免检了。
-        # 两位数字的上限把 `2026-10-31-调研.md` 这类笔记排除在外（那是笔记不是切片）。
-        local s
-        for s in "$d"/[0-9][-_]*.md "$d"/[0-9][0-9][-_]*.md; do
-            [ -f "$s" ] || continue
-            printf '%s\n' "检查 $s"
-            check_slice "$s"
-            any=1
-        done
-        # 文件名不在约定里时，上面所有分支都不会碰它，那个文件于是整条免检。
-        # **无条件**扫（有 plan.md 时也一样）：`100-x.md` 混进一个正常任务目录，
-        # 同样会被静默跳过。三位以上数字开头的是笔记（tasks/README.md 的约定），只提示。
-        local u
-        for u in "$d"/*.[mM][dD]; do
-            [ -f "$u" ] || continue
-            case "${u##*/}" in
-                plan.md|prd.md|journal.md|review.md) continue ;;
-                [0-9][0-9][-_]*.md|[0-9][-_]*.md) continue ;;
-                [0-9][0-9][0-9]*) note "$u: 三位以上数字开头，按 tasks/README.md 的约定当笔记处理，不检查"; continue ;;
-            esac
-            fail "$u: 不认识的任务文件名 —— 任务目录里只可能是 plan.md / prd.md / journal.md / review.md，或 NN-*.md 切片（NN 是 1–2 位数字）"
-            any=1
-        done
-        [ "$any" -eq 1 ] || printf '%s\n' "跳过 $d（还没有 plan.md / journal.md / NN-*.md）"
-    done
-
-    if [ "$violations" -eq 0 ]; then
-        printf '闸门检查通过。\n'
-        return 0
     fi
-    printf '闸门检查失败：%d 项。\n' "$violations"
-    return 1
+
+    # 任务目录逐文件检查
+    if [ "${#dirs[@]}" -eq 0 ]; then
+        if [ "$staged" -eq 1 ]; then
+            record_skip task_files "本次未改动任务目录"
+        else
+            record_skip task_files "没有在飞任务目录"
+        fi
+    else
+        if [ "$INCREMENTAL_ACTIVE" -eq 1 ]; then
+            printf '[i] 重跑 task_files（任务目录改动）\n'
+        fi
+        run_item task_files run_task_files "${dirs[@]}" || true
+        if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+    fi
+
+    if [ "$violations" -gt 0 ]; then
+        finish_run 1
+    fi
+
+    if [ "$staged" -eq 1 ] && [ -n "$CACHE_DIR" ] && [ -n "$CURRENT_GATE_FP" ] && [ -n "$INDEX_TREE" ]; then
+        local cache_ok=1
+        if [ "$SCOPE_CACHE_FRESH" -eq 1 ] && [ -f "$RUN_ITEM_SCOPE_OUT" ]; then
+            cache_write_from_file "$RUN_ITEM_SCOPE_OUT" "$CACHE_DIR/scope.cache" || cache_ok=0
+        elif [ "$SCOPE_CACHE_KEEP" -eq 1 ] && [ -f "$CACHE_DIR/scope.cache" ]; then
+            :
+        else
+            cache_write_complete0 "$CACHE_DIR/scope.cache" || cache_ok=0
+        fi
+        if [ "$SCALE_CACHE_FRESH" -eq 1 ] && [ -f "$RUN_ITEM_SCALE_OUT" ]; then
+            cache_write_from_file "$RUN_ITEM_SCALE_OUT" "$CACHE_DIR/scale.cache" || cache_ok=0
+        elif [ "$SCALE_CACHE_KEEP" -eq 1 ] && [ -f "$CACHE_DIR/scale.cache" ]; then
+            :
+        else
+            cache_write_complete0 "$CACHE_DIR/scale.cache" || cache_ok=0
+        fi
+        if [ "$cache_ok" -eq 1 ]; then
+            local meta_tmp="$GATES_TMP/meta.new"
+            printf 'format=1\ngate_fp=%s\nbaseline_tree=%s\n' "$CURRENT_GATE_FP" "$INDEX_TREE" > "$meta_tmp"
+            cache_write_from_file "$meta_tmp" "$CACHE_DIR/meta" || cache_ok=0
+        fi
+        if [ "$cache_ok" -ne 1 ]; then
+            note "无法写入增量缓存（$CACHE_DIR）"
+        fi
+    fi
+
+    finish_run 0
 }
 
 main "$@"

@@ -47,6 +47,7 @@ tasks/                任务目录
 skills/               可复用流程
 scripts/              闸门检查器（check-gates.sh + check-gates.awk）
 .githooks/            钩子（commit / merge / push 三个入口）
+gate.conf             闸门单项超时与总预算（按自己的耗时表校准；同步不覆盖已有文件）
 ```
 
 ## 开发约定
@@ -58,12 +59,13 @@ scripts/              闸门检查器（check-gates.sh + check-gates.awk）
 - 修 bug 走 `skills/bug-fix/SKILL.md`：进根因假设前先有一条能对这个 bug 变红的命令（闸门 A）。
 - 写测试走 `skills/tdd/SKILL.md`：先把 seam 写进 `plan.md`，再动手。
 - 重构走 `skills/refactor/SKILL.md`：先造行为安全网，再改结构；行为一变就不是重构。
-- 提交前走 `skills/pre-review/SKILL.md`：Standards / Spec 两轴分开报告。**T2 / T3 必须派独立子 agent 审**（派不出来就阻塞，不自审顶替），产出 `tasks/<日期>-<简述>/review.md`；T1 自己审。改动影响渲染时，裁决单里还要有截图路径或测量值。提交时 `scripts/check-gates.sh --staged` 会拦 `[DEBUG-` 残留、`plan.md` / `journal.md` / 切片 / `review.md` 的字段、`architecture.md` 模块表与实际目录的偏差、**文档里指向不存在文件的相对路径**、**ADR 的取代关系只写一边**，以及**规模低报**（`src/` 下改 ≥ 4 个文件却没有 T2 / T3 的声明）。
+- 提交前走 `skills/pre-review/SKILL.md`：Standards / Spec 两轴分开报告。**T2 / T3 必须派独立子 agent 审**（派不出来就阻塞，不自审顶替），产出 `tasks/<日期>-<简述>/review.md`；T1 自己审。改动影响渲染时，裁决单里还要有截图路径或测量值。提交时 `scripts/check-gates.sh --staged --incremental`（pre-commit 默认）会拦 `[DEBUG-` 残留、`plan.md` / `journal.md` / 切片 / `review.md` 的字段、`architecture.md` 模块表与实际目录的偏差、**文档里指向不存在文件的相对路径**、**ADR 的取代关系只写一边**，以及**规模低报**（`src/` 下改 ≥ 4 个文件却没有 T2 / T3 的声明）。
+- **用户路径走查**走 `skills/user-walkthrough/SKILL.md`：T0 豁免；T1 实现者从真实入口自走；T2 审查者走（能起界面 / 运行就自己走，起不了按视觉复核同款降级路径核对执行者证据并写明来源）；T3 或面向用户交付派 `docs/agents/验证者.md` 的独立验证者（全新上下文，只给产品入口、使用说明、`prd.md` 验收标准与测试账号，不看代码 / plan 实现细节 / diff / 会话历史）。走不通打回，测试全绿不能抵消；修复后重走完整路径并保留失败记录。不适用必须写理由或 CLI / API 等价替代。证据和走查报告脱敏后放 `tasks/<日期>-<简述>/evidence/walkthrough/` 随任务提交；journal 的 `## 用户路径走查`（第 12 节）与头块 `walkthrough:` = `done` / `na` / `failed` 由闸门查形式（`failed` 不许 `DONE` / `DONE_WITH_CONCERNS`；旧 journal 无该键豁免，不要删键）。
 - 收到审查意见走 `skills/receiving-review/SKILL.md`：每条发现落到「改 / 不改 + 理由 / 不接受 + 反证」，改完重跑验证。
 - **长期项目定期走查**走 `skills/self-audit/SKILL.md`：逐条实跑 `docs/commands.md` 的命令、逐条对 `architecture.md` 的接口契约与数据模型、逐个 grep `CONTEXT.md` 的术语、逐条实跑 `docs/pitfalls.md` 的解决命令。触发：T3 任务结束 / 每 10 个任务 / 你说「查一下」。产出不一致清单，每条落到「改文档 / 改代码 / 删掉」。
 - **全仓代码质量审计**走 `skills/repo-audit/SKILL.md`：看整个仓库的 bug、安全、预期负载、缺测试、可删减，按 Must fix / Should fix / Nice to have 出一次只读报告。触发同上；和上面那轮**分两次**跑。
-- 提交时闸门自动跑（`core.hooksPath` 指向 `.githooks`）。手动全量：`bash scripts/check-gates.sh`（Linux / macOS / Git Bash 都一样）。Windows 的 PowerShell 里如果 `bash` 指向 WSL 的桩（报错是一串 `?`），改用 Git 自带的 `sh scripts/check-gates.sh`——但**只在 sh 真是 bash 的机器上**，Ubuntu 的 `/bin/sh` 是 dash，跑不了这个脚本；临时绕过：`git commit --no-verify`（别习惯性用）。
-  clone 到新机器后要跑一次 `git config core.hooksPath .githooks`——这个设置在 `.git/config` 里，不随仓库走。
+- 提交时闸门自动跑（`core.hooksPath` 指向 `.githooks`）。pre-commit 默认 `--staged --incremental`（只重跑受本次改动影响的项），合并提交走 `--staged` 全量，`git push` 前的自查走工作区全量（不读增量缓存）。**`scale` 与 `review_by_scope` 只在 `--staged` 跑，工作区全量 / `pre-push` 跳过**；`cherry-pick` / `rebase` / `--no-verify` 绕过 `pre-commit` 后这两项靠目标项目 CI / 人工审查（已知局限）。手动全量：`bash scripts/check-gates.sh`（Linux / macOS / Git Bash 都一样）。Windows 的 PowerShell 里如果 `bash` 指向 WSL 的桩（报错是一串 `?`），改用 Git 自带的 `sh scripts/check-gates.sh`——但**只在 sh 真是 bash 的机器上**，Ubuntu 的 `/bin/sh` 是 dash，跑不了这个脚本；临时绕过：`git commit --no-verify`（别习惯性用）。clone 到新机器后要跑一次 `git config core.hooksPath .githooks`——这个设置在 `.git/config` 里，不随仓库走。
+- 每次闸门运行末尾都会打印每项耗时 / 上限 / 占比（跳过项标 `skipped`）。单项和总预算上限在根目录 `gate.conf`（纯文本 `key=value` 整数秒，`--staged` 从索引读、全量从工作区读；不存在用内置默认）：默认值只是保守下限，看耗时表手动校准，达到 80% 会有提示；闸门**不会自动改写**这个文件。超时按拦截处理并退出码 3，配置写错退出码 2。增量缓存放 `.git/gate-cache/`，不进仓库、不提交；本地伪造缓存与 `--no-verify` 同级，pre-push 工作区全量兜常规项但不兜 `scale` / `review_by_scope`。macOS/BSD `date` 下耗时与 80% 判定精度为整秒；setup 阶段命令中途无法打断，超总预算在收尾前按 exit 3 拦截。
 - 要查外部一手事实走 `skills/research/SKILL.md`：派后台子 agent，产出带引用的 `tasks/<日期>-<简述>/research/<slug>.md`；结论进 `CONTEXT.md` / `docs/adr/`，文件本身过期即删。
 - 复杂任务先写 `tasks/<日期>-<简述>/prd.md`。
 - 完成前运行 `docs/commands.md` 里的完整检查。
@@ -80,3 +82,5 @@ scripts/              闸门检查器（check-gates.sh + check-gates.awk）
 - [任务分级](docs/agents/任务分级.md)
 - [架构师角色](docs/agents/架构师.md)
 - [执行者角色](docs/agents/执行者.md)
+- [验证者角色](docs/agents/验证者.md)
+- [用户路径走查 skill](skills/user-walkthrough/SKILL.md)

@@ -5,7 +5,9 @@
 # `git merge` 进来的一切都不会被检查——实测把 pre-commit 改成永远失败，
 # merge / cherry-pick / rebase 照样成功。
 #
-# cherry-pick / rebase / am 没有钩子入口，所以另有 .githooks/pre-push 在推之前补一次全量自查。
+# cherry-pick / rebase / am 没有钩子入口，所以另有 .githooks/pre-push 在推之前补一次全量自查
+# （工作区全量不跑 --staged 专属的 scale / review_by_scope，见 pre-push 注释）。
 #
 root="$(git -c core.quotepath=false rev-parse --show-toplevel 2>/dev/null)" || exit 0
-exec "$root/.githooks/pre-commit"
+# 合并提交不能靠增量缓存跳过：--full 让 pre-commit 走 --staged 全量。
+exec "$root/.githooks/pre-commit" --full

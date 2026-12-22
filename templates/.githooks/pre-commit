@@ -6,6 +6,11 @@
 # 临时跳过：git commit --no-verify
 # 手动全量检查：scripts/check-gates.sh
 #
+# 默认走 --staged --incremental（按 .git/gate-cache 只重跑受本次改动影响的检查）；
+# 传 --full 走 --staged 全量（pre-merge-commit 用）。gate.conf 的变化经 gate_fp
+# 让缓存自动失效，所以它不在下面五个机制文件的完整性核对里。
+full=0
+[ "${1:-}" = "--full" ] && full=1
 root="$(git -c core.quotepath=false rev-parse --show-toplevel 2>/dev/null)" || exit 0
 
 # ---------------------------------------------------------------------------
@@ -42,4 +47,7 @@ if [ -n "$bad" ]; then
     exit 1
 fi
 
-exec "$root/scripts/check-gates.sh" --staged
+if [ "$full" -eq 1 ]; then
+    exec "$root/scripts/check-gates.sh" --staged
+fi
+exec "$root/scripts/check-gates.sh" --staged --incremental

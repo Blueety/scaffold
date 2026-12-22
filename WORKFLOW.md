@@ -222,7 +222,9 @@ Agent 会读你的配置文件，写出**实际命令**，不是猜的。
 | `bug-fix` | 修 bug。核心是闸门 A：进入根因假设前必须先有一条能对**这个** bug 变红的命令 |
 | `pre-review` | 提交前审查。Standards / Spec 双轴，分开报告不合并。**T2 / T3 由独立子 agent 执行**，产出 `review.md` |
 | `receiving-review` | 处理审查意见。每条发现落到「改 / 不改+理由 / 不接受+反证」，没有第四种 |
+| `repo-audit` | **全仓代码质量审计**：看整个仓库的 bug、安全、预期负载、缺测试、可删减，出只读报告。触发同 `self-audit`；与它同一窗口时分两轮跑 |
 | `self-audit` | **一致性走查**：逐条实跑活文档里写的东西，看和仓库现实还对得上吗。触发：T3 任务结束 / 每 10 个任务 / 你说「查一下」 |
+| `user-walkthrough` | **真实用户路径走查**：从真实入口走主路径，不是接口测试全绿。T0 豁免 / T1 实现者自走 / T2 审查者走（起不了界面按降级路径核对执行者证据）/ T3 或面向用户交付派独立验证者 |
 | `tdd` | 写测试。写之前先把 seam 写进 `plan.md`（T2/T3 随 plan 批准） |
 | `refactor` | 重构（行为不变只改结构）。核心是先造行为安全网；行为一变就不是重构，转 bug-fix |
 | `research` | 外部一手事实挡路（第三方 API / 规范原文 / 版本声明）。派后台子 agent，产出带引用的 md；结论进 `CONTEXT.md` / ADR，文件本身过期即删 |
@@ -231,7 +233,7 @@ Agent 会读你的配置文件，写出**实际命令**，不是猜的。
 请参考 skills/bug-fix/SKILL.md 的流程来修这个 bug。
 ```
 
-`docs/agents/` 里是角色提示词和流程细则（`架构师.md` / `执行者.md` 是角色；`任务分级.md` 是判档规则），不用再手动粘贴：
+`docs/agents/` 里是角色提示词和流程细则（`架构师.md` / `执行者.md` / `验证者.md` 是角色；`任务分级.md` 是判档规则），不用再手动粘贴：
 
 ```
 请阅读 docs/agents/执行者.md，按它的要求工作。
@@ -285,6 +287,8 @@ P="<项目名>"   # 真名写死，别用变量拼接；为空时下面一行不
 交接卡里标「→ 长期文档」的节（现状、数据）**不要在 prd.md 里再抄一遍**——Phase 2 已经把它们的对应部分落成 `CONTEXT.md` / `docs/adr/` / `docs/architecture.md`。只有「已排除的方案 / 刻意反常规」里不够 ADR 三条准入的那部分留在 prd.md 的 `## 术语与决策`。
 
 `Not yet specified` 是**雾区**：确定在后面、但现在还没法精确表述的东西写在这里，**不要**硬拆成假切片。判据是「能不能现在就把问题写清楚」——能就开切片或决策条目，不能就留在这。每解掉一个决策，回来看一次这节。详见 `tasks/README.md`。
+
+`## 验收标准` 至少一条是「真实用户从入口走通主路径」的可观察验收；确实走不了时写明不适用理由或 CLI / API 等价替代；`## Verification Plan` 里保留走查那一项。
 
 `prd.md` 顶部 gate 头块里的 `tier:` **留空**——网页对话的 AI 没见过代码，判不了。由本地 Agent 在 3.3 只读分析后填（写法见 `tasks/README.md` 的「机器字段：gate 头块」）。
 
@@ -365,6 +369,7 @@ Agent 应该输出一个计划。检查：
 - [ ] 没有不必要的依赖
 - [ ] 包含了测试，且 `## 测试 Seam` 一节填了（要测的 seam、公开接口是什么、为什么选它）
 - [ ] 列出了验证命令
+- [ ] `## 用户路径走查` 一节填了：执行者（T1 自走 / T2 审查者 / T3 独立验证者）、用户入口、主要路径与预期、不适用理由或等价替代
 - [ ] 修 bug 时：`## 修 bug 时必填` 一节填了（回路命令、已实跑输出、3–5 个带预测的假设）
 - [ ] 引入项目尺度决定时（升级规则 4）：`docs/architecture.md` 的对应节已更新，需要的话写了 ADR
 
@@ -439,6 +444,8 @@ harness 没有子 agent 能力时，退回到「你开一个新会话，把 3.5b
 把原症状已经消失的证据贴出来，然后再跑测试和 lint。
 ```
 
+**按档位做真实用户路径走查**（`skills/user-walkthrough/SKILL.md`）：T0 豁免；T1 自己从真实入口走一遍（步骤 / 实际结果 / 证据 / 卡点 / 结论写进报告的 journal 草稿）；T2 由审查者走（见 3.8）；T3 或面向用户交付另派独立验证者（`docs/agents/验证者.md`）——全新上下文，只给产品入口、使用说明、`prd.md` 验收标准与测试账号，不给代码 / plan 实现细节 / diff / 会话历史，报告与证据放 `tasks/<任务>/evidence/walkthrough/`。走不通就打回，**测试全绿不能抵消**；修复后重走完整路径，失败记录保留。不适用要写明理由或 CLI / API 等价替代。
+
 ### Step 3.7b: 闸门 B — 清理
 
 提交之前必须过。让 Agent 自证：
@@ -479,6 +486,10 @@ git diff --cached <固定点>
 
 **改动影响渲染时（布局 / 样式 / 间距 / 层级 / 交互反馈），这次审查必须包含视觉复核**：证据（截图路径或测量值）必须进 `review.md`。审查者能起界面（harness 放行）就用 `docs/commands.md` 里的 dev / start 起真实界面自己拍；`skills/pre-review` 默认只放行读操作，起不了就由执行者按同一对参数（起界面命令 + 视口）拍好交给它核对，报告里写明来源是审查者实测还是执行者提供。只读 diff 判不了「看上去对不对」；没留证据的视觉验收条按缺失报。
 
+**T2 审查者还要负责真实用户路径走查**（`skills/user-walkthrough/SKILL.md`）：能启动产品 / 运行命令就自己从真实入口走主路径（harness 放行时）；默认工具集起不了时走与视觉复核同一套降级路径——向派发方要执行者按 skill 产出的走查记录、证据（`tasks/<本任务>/evidence/walkthrough/`）、启动命令、视口与测试账号，核对路径打得开、取数方式可复现、与改动和验收标准对得上，并写明**来源是审查者实测还是执行者提供**。走查结论写进 `review.md` 的「审查者原文」（可含 `## 用户路径走查` 小节），`journal.md` 摘要并引用；走不通按发现报告，不因测试全绿放行，只报告不修 bug。
+
+**T3 或面向用户交付的走查另派独立验证者**（`docs/agents/验证者.md`）：全新上下文，只给产品入口与启动说明、用户可见文档、`prd.md` 的 User Stories / 验收标准、测试账号与复现参数；**不给源码 / plan 实现细节 / diff / 会话历史**。验证者只报告不修 bug，报告与证据放 `tasks/<任务>/evidence/walkthrough/` 随任务提交，journal 摘要 + 引用；卡点交回主线程 / 执行者修复后重走完整路径，旧失败记录保留。
+
 派发提示词：
 
 ```
@@ -488,6 +499,8 @@ git diff --cached <固定点>
 凡是你看不到依据、判断不了的，明确写「未判断」并列出来。
 如果这次改动影响渲染，视觉证据必须进报告：harness 放行了起界面和写文件，你就自己起界面截图或写测量值；
 没放行就核对执行者提供的截图 / 测量值（路径打得开、有取数方式、与 diff 对得上），并写明来源。
+用户路径走查同理：按 skills/user-walkthrough/SKILL.md 自己走，或核对执行者的走查记录与证据并写明
+「来源：执行者提供」；走不通按发现报告，不要拿测试全绿代替。
 不要用「看起来没问题」代替证据。
 ```
 
@@ -517,6 +530,7 @@ git diff --cached <固定点>
 - [ ] 没有遗留调试代码
 - [ ] 有测试
 - [ ] T2 / T3：`review.md` 里**没有一条被静默删掉**，「审查者明确未判断的」那一节你看得懂
+- [ ] 走查按档位做了：journal 的 `## 用户路径走查` 有步骤 / 证据 / 结论（或写明不适用理由 / 等价替代）；T2 来源写进 `review.md`；T3 验证者报告在 `evidence/walkthrough/`
 
 ### Step 3.9: 提交
 
@@ -551,9 +565,9 @@ git commit -m "feat: 添加 XXX 功能"
 
 ```
 请把这次任务的执行日志保存到 tasks/<日期>-<简述>/journal.md。
-内容包括：目标、主要提交的 SHA、改了哪些文件、验证结果、遇到的问题、下次注意什么、涉及的 ADR 编号、下一步、雾区变化、一致性走查、结束状态（11 节，闸门缺一节就红）。
+内容包括：目标、主要提交的 SHA、改了哪些文件、验证结果、用户路径走查、遇到的问题、下次注意什么、涉及的 ADR 编号、下一步、雾区变化、一致性走查、结束状态（12 节；新格式模板带 `walkthrough:` 键，闸门缺节、字段空、结论与值不一致或 failed 配 DONE / DONE_WITH_CONCERNS 都会红；旧 journal 无该键按旧格式豁免）。
 
-主要提交的 SHA、结束状态、被打回次数同时写进 `journal.md` 顶部的 gate 头块（`commit:` / `status:` / `rejections:`）——那是闸门唯一读的地方，`## 主要提交` / `## 结束状态` 两节留给人读。
+主要提交的 SHA、结束状态、被打回次数、走查结果同时写进 `journal.md` 顶部的 gate 头块（`commit:` / `status:` / `rejections:` / `walkthrough:` ∈ done / na / failed，空 = 未填）——那是闸门唯一读的地方，`## 主要提交` / `## 结束状态` 两节留给人读。`rejections:` 仍只数 `review.md`「逐条处理」条目，走查打回单独记在走查段的「走查打回次数」。不要删 `walkthrough:` 键——删了会被当旧格式豁免。
 ```
 
 日志写完，收尾删掉本任务的 `work/`（脚本、演练副本、应用器；默认在项目外，见 `AGENTS.md`）：
@@ -588,9 +602,10 @@ rm -rf -- "${TMPDIR:-/tmp}/<项目名>/<任务目录名>/work"
    修 bug 时：先过闸门 A（能变红的命令）
    引入项目尺度决定时：先做架构设计，更新 docs/architecture.md
 4. 派执行者子 agent（T1 / T2 / T3）→ 它读 plan.md 实施 → 跑检查（含 docs/commands.md）→ 过闸门 B（清理）→ 你复核它的报告
-5. 审 diff —— T1 自审；**T2 / T3 派独立子 agent 审，产出 `review.md`** → 你读裁决单
-6. commit → 记录经验（pitfalls / ADR）→ 写 journal.md
-7. 到了走查触发条件就做一次（T3 任务结束 / 每 10 个任务 / 你说「查一下」）：
+5. 用户路径走查（T0 豁免）：T1 实现者自走 / T2 审查者走（起不了界面核对执行者证据并写明来源）/ T3 或面向用户交付派独立验证者（全新上下文，只给入口 + 使用说明 + 验收标准 + 测试账号）；走不通打回，修完重走，未通过不许 DONE
+6. 审 diff —— T1 自审；**T2 / T3 派独立子 agent 审，产出 `review.md`** → 你读裁决单
+7. commit → 记录经验（pitfalls / ADR）→ 写 journal.md（12 节，含用户路径走查；头块带 `walkthrough:`）
+8. 到了走查触发条件就做一次（T3 任务结束 / 每 10 个任务 / 你说「查一下」）：
    按 skills/self-audit/SKILL.md 逐条实跑活文档，产出不一致清单 → 结论写回 journal.md
    同一窗口再按 skills/repo-audit/SKILL.md 做一次全仓代码质量审计——两轮分开跑，报告默认只留在对话里
 ```
@@ -661,6 +676,7 @@ tasks/2026-08-04-add-login/
 | 搭建 | 终端 + init 脚本 + 本地 Agent | 完整项目：技术栈 + AGENTS.md + CONTEXT.md + docs/ + tasks/ + skills/ |
 | 任务 | 本地 Agent | prd.md → plan.md → 派执行者子 agent → diff → commit → journal.md |
 | 外查 | 后台子 agent（`skills/research`） | `tasks/<日期>-<简述>/research/<slug>.md`（每条论断带一手链接） |
+| 走查 | 实现者 / 审查者 / 独立验证者（按档位） | journal 的用户路径走查段 / review.md 原文 / `tasks/<任务>/evidence/walkthrough/` |
 | 审查 | 双轴 pre-review（T2 / T3 由独立子 agent 做）+ 你的眼睛 | `review.md` 裁决单（T2 / T3）+ 验证过的变更 |
 | 记录 | pitfalls.md / docs/adr/ / CONTEXT.md | 下次能用的经验和决策 |
 
@@ -676,6 +692,7 @@ tasks/2026-08-04-add-login/
 | 闸门 B 清理 | 3.7b | `grep [DEBUG-` 无残留；一次性产物按 `AGENTS.md` 的生效口径摆放 | **`check-gates.sh` 自动**（一次性产物那条靠约定：默认放项目外就没有可删的东西） |
 | 双轴不合并 | 3.8 | Standards 与 Spec 分别出结论，不跨轴排序 | **T2 / T3 由独立子 agent 出**，产出 `review.md`；T1 自己审 |
 | 审查者换人 | 3.8，T2 / T3 | 审查者是没参与实现的独立子 agent；派不出来就停在这一步阻塞，不许自审顶替。改动影响渲染时还要在裁决单里留截图或测量值 | 机器验不了（闸门只验 `review.md` 非空，验不了作者） |
+| 用户路径走查 | 3.7 / 3.8 | T0 豁免 / T1 实现者自走 / T2 审查者走（或降级核对执行者证据并写明来源）/ T3 或面向用户交付派独立验证者；从真实入口走主路径，走不通打回，测试全绿不能抵消；证据脱敏后进 `evidence/walkthrough/` | 审查者 / 验证者；`check-gates.sh` 只验 journal 走查形式（新格式 `walkthrough:` 与第 12 节；旧格式无键豁免；`failed` 不许 `DONE` / `DONE_WITH_CONCERNS`；结论与值一致） |
 
 前四条的「人确认」：**T0 / T1 的档位是通知**（发完就做，不停）；**T2 / T3 上这四处合成一次批准**（Step 3.4 的计划审阅）——档位、架构、闸门 A、seam 合在一起看，不是四次打断。见 `docs/agents/任务分级.md` 的「人检查点与独立审查」。
 
@@ -704,15 +721,25 @@ tasks/2026-08-04-add-login/
 `scripts/check-gates.sh` 把能机器判定的那部分固化下来：
 
 ```bash
-scripts/check-gates.sh              # 全仓库自查
-scripts/check-gates.sh --staged     # 检查索引内容（pre-commit 钩子用）
+scripts/check-gates.sh                           # 全仓库自查（工作区 + 未跟踪；不读不写增量缓存）
+scripts/check-gates.sh --staged                  # 检查索引内容（全量时留的语义；pre-merge-commit 用）
+scripts/check-gates.sh --staged --incremental    # 按缓存只重跑受本次改动影响的项（pre-commit 默认）
+scripts/check-gates.sh --debt                    # 列出 shortcut: 债务账本
 ```
 
 它随项目分发，并在 `git init` 后被 `core.hooksPath` 挂成 pre-commit 钩子——所以闸门 B 是**自动**过的，不靠自觉。临时绕过用 `git commit --no-verify`。
 
-覆盖范围要说清：`git commit` 走 `.githooks/pre-commit`，`git merge` 走 `.githooks/pre-merge-commit`（两者是同一份检查，`--staged`）；`cherry-pick` / `rebase` / `am` **不触发任何钩子**，所以 `.githooks/pre-push` 在 `git push` 前补跑一次**全量**自查——还有违规没清掉就推不上去。它只看当前检出的那份内容：推一个没检出的分支时，查的不是那个分支。要更早发现，就在那三种操作之后自己跑一次 `bash scripts/check-gates.sh`，或者把闸门架上 CI。
+覆盖范围要说清：`git commit` 走 `.githooks/pre-commit`（默认 `--staged --incremental`），`git merge` 走 `.githooks/pre-merge-commit`（经 `pre-commit --full` 走 `--staged` 全量）；`cherry-pick` / `rebase` / `am` **不触发任何钩子**，所以 `.githooks/pre-push` 在 `git push` 前补跑一次**全量**自查（工作区模式，不读增量缓存）——还有违规没清掉就推不上去。它只看当前检出的那份内容：推一个没检出的分支时，查的不是那个分支。**但 `scale`（规模低报）与 `review_by_scope`（审查归属）是 `--staged` 专属，工作区全量 / `pre-push` 会跳过它们**；绕过 `pre-commit`（`cherry-pick` / `rebase` / `am`、`--no-verify`、改钩子、伪造缓存）后这两项没有本地兜底，只能靠目标项目的 CI 或人工审查（已知局限）。要更早发现，就在那三种操作之后自己跑一次 `bash scripts/check-gates.sh`，或者把闸门架上 CI。
+
+**增量只影响 pre-commit**：`--incremental` 必须与 `--staged` 同用（否则退出码 2），每次先物化并核对整个索引，再按 `git diff --cached` 的改动路径决定哪些项重跑：闸门 B / 债务只扫本次新增或修改的目标路径，架构看 `docs/architecture.md` 或任意路径存在性变化（A/D/R/T/C，含工作区未暂存删除 / 重命名；声明路径不限于 `MODULE_ROOT` 内），links 看活文档或文件增删，ADR 看 `docs/adr/`，doc_counts 看活文档，anchors 看非 md 文件或 ADR 文件名；任务目录只跑本次涉及的，`scale` 用在飞 T0/T1 任务的累计上界（上界未知先精确算，只增不减，达到 4 再精确复核），`review_by_scope` 用缓存的范围表匹配本次改动；`scale` 与 `review_by_scope` 只在 `--staged` 跑（全量工作区 / `pre-push` 跳过，见上）。`.gitignore` / `.gitattributes` 变化触发 gate_b / debt / links / architecture 重跑。拿不准（路径含特殊字符、未知状态、缓存缺失或损坏等）就退回全量，并打印原因。每次增量运行会打印模式、基线树、本次改动数、跳过与重跑原因。
+
+**超时与 `gate.conf`**：根目录 `gate.conf` 是纯文本 `key=value` 整数秒（不是可执行脚本；闸门不 `source` 它）：`limit.prepare` / `limit.hooks` / `limit.gate_b` / `limit.debt` / `limit.architecture` / `limit.links` / `limit.adr` / `limit.doc_counts` / `limit.anchors` / `limit.task_files` / `limit.scale` / `limit.review_by_scope` / `limit.total`，以及兜底的 `limit.default`。`--staged` 从索引读（未暂存的配置改动不生效），全量从工作区读；文件不存在用内置默认；未知键 / 重复键 / 非正整数（`0` / 小数 / 字母）退出码 2。默认值只是保守下限（常规内部检查 30s、prepare 60s、task_files 60s、review_by_scope 90s、总预算 300s），按每次运行末尾打印的耗时表手动校准——某项达到 80% 会有提示，闸门**不会自动改写** `gate.conf`。每项在独立进程组里跑（Linux / Git Bash 用 `setsid`，macOS 用 `set -m`，都不可用时退化并警告），超时杀整个进程组、立即停止后续项并退出码 3（违规与超时同时发生也取 3，并在输出分别列明）；每项有效上限 = `min(单项上限, 剩余总预算)`。**精度局限**：macOS 自带 bash 3.2 没有 `EPOCHREALTIME`、BSD `date` 不支持 `%N`，耗时退化成整秒（秒级项可能显示 `0.00s`），80% 提示也按整秒判；需要精确校准请用 GNU date 环境看耗时表。**setup 局限**：物化后的 `git write-tree` / `compute_gate_fp` / `tasks_worktree_dirty` 等 setup 命令没有单项看门狗，运行中途卡住无法打断；它们耗时超过 `limit.total` 时会在收尾前按 exit 3（没查完）拦截。
+
+**缓存与失效**：增量缓存位于 `<git-dir>/gate-cache/`（`meta`、`scope.cache`、`scale.cache`），**不进入工作区、不提交、不随 clone 或同步走**；只有 `--staged` 通过后才原子写入 `baseline_tree`（最近一次完全验证通过的索引树）与 `gate_fp`（闸门机制文件 + `gate.conf` + `.gitattributes` + `MODULE_ROOT` 环境值的摘要）。全量工作区模式与 `pre-push` 不读不写缓存。切分支 / 换提交、改 `gate.conf`、机制文件或 `.gitattributes`、变 `MODULE_ROOT`、任意路径存在性变化（新增 / 删除 / 重命名 / 换类型，含工作区未暂存删除）、缓存缺失或损坏、任务子树或工作区 `tasks/` 变脏、索引有未合并条目——逐条都会让缓存失效并退回全量或重跑对应项。本地用户伪造 `.git/gate-cache` 与 `--no-verify` 同级：缓存是本地优化；`pre-push` 工作区全量能兜住常规项，但 `scale` / `review_by_scope` 只在 `--staged` 跑、`pre-push` 跳过，这两项靠目标项目 CI / 人工审查兜底（已知局限）。退出码：`0` 通过，`1` 有违规，`2` 用法 / 环境 / 配置错误，`3` 超时或总预算没查完（按拦截处理）。
 
 `--staged` 检查的是**索引里的内容**，不是工作区：「先 `git add` 了坏版本、事后又把文件改好」不会放行。任务目录只挑这次改动涉及的那些，其余检查（闸门 B、架构）和全量自查同范围。
+
+journal 还有一条走查形式检查（全量 / `--staged` 都查）：头块有 `walkthrough:` 键（新格式）时必须有 `## 用户路径走查` 第 12 节，按值检查必填字段（`done` / `na` / `failed`；`done` 结论须为「通过」，`failed` 须为「未通过」，`failed` 时 `status` 禁 `DONE` / `DONE_WITH_CONCERNS`，`走查打回次数` 为十进制整数）；没有这个键的旧 journal 按旧格式整体豁免。只查形式，不判走查质量。
 
 `--staged` 还做一件全量自查做不了的事：数这个任务**累计**改了几个 `$MODULE_ROOT` 下的文件（从 `plan.md` 进入历史的那次提交算起），**≥ 4 而没有 T2 / T3 的声明就拦下**。这是 6 条信号里唯一可数的「文件数」，也是 T0 / T1 的档位声明不再等人确认之后的机械底线——不打扰的前提是别把 T2 的活说成 T1。
 

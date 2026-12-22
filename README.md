@@ -20,7 +20,7 @@
 
 和 AI 一起写代码，真正崩掉的地方很少是模型不够强：跳过计划直接改代码、验证只说「应该可以」、计划写一套实现另一套、上周踩过的坑这周再踩一遍。各种 prompt 模板和规范文档靠模型自觉；这里的规矩尽量做成**能跑的检查**——钩子直接拒提交，不是再提醒它一遍。
 
-生成出来的是 markdown 和纯 POSIX sh：项目规范与角色提示词、八个流程 skill、五份任务模板、闸门检查器（`check-gates.sh` + `.awk`）、三个 git 钩子。没有语言、框架和依赖，技术栈你自己装，骨架只约定「AI 按什么流程干活」。
+生成出来的是 markdown 和纯 POSIX sh：项目规范与角色提示词、九个流程 skill、五份任务模板、闸门检查器（`check-gates.sh` + `.awk`）、三个 git 钩子。没有语言、框架和依赖，技术栈你自己装，骨架只约定「AI 按什么流程干活」。
 
 它假设你能派独立子 agent（Claude Code、Codex CLI，或任何能开子会话的编排器）：写计划的人和实施的人不共享上下文，这是整套设计的支点。没有这个原语的编辑器也能用其余部分，但那一条只能靠人自觉。
 
@@ -43,7 +43,11 @@
 
 不是清单，是拒绝。顶上那张图是真终端输出：`plan.md` 的「目标」为空，`pre-commit` 钩子直接拒掉这次提交，报出是哪个文件的哪个字段；补上再提交就过。
 
-同一时刻还会跑这些检查：`journal.md` 的验证结果必须有实际内容、不许写「应该可以」；`journal.md` 的每条提醒必须标去向（`docs` / `adr` / `memory` / `journal`）；`docs/architecture.md` 的模块表与实际 `src/` 目录双向比对；`[DEBUG-` 残留；`shortcut:` 标记缺天花板或升级触发（代码里有意的简化没写清什么时候该还）；`src/` 下动到四个以上文件却没声明档位，按低报拒掉。
+同一时刻还会跑这些检查：`journal.md` 的验证结果必须有实际内容、不许写「应该可以」；`journal.md` 的每条提醒必须标去向（`docs` / `adr` / `memory` / `journal`）；新格式 `journal.md` 还必须填用户路径走查（头块 `walkthrough:` ∈ `done` / `na` / `failed`，`failed` 不许 `DONE` / `DONE_WITH_CONCERNS`；旧任务没有这个键时按旧格式豁免）；`docs/architecture.md` 的模块表与实际 `src/` 目录双向比对；`[DEBUG-` 残留；`shortcut:` 标记缺天花板或升级触发（代码里有意的简化没写清什么时候该还）；`src/` 下动到四个以上文件却没声明档位，按低报拒掉。
+
+验收也不只看测试：T0 豁免走查；T1 由实现者从真实入口走一遍；T2 由独立审查者走（起不了界面就核对执行者按同一 skill 交的证据并写明来源）；T3 或面向用户交付派全新上下文的**独立验证者**（只给产品入口、使用说明、验收标准与测试账号，不看实现），走不通就打回，测试全绿不能抵消。
+
+提交钩子默认**增量**（`--staged --incremental`），只重跑受本次改动影响的检查；`git merge` 走 `--staged` 全量，`git push` 前跑工作区全量自查（不读增量缓存），拿不准时自动退回全量。**`scale`（规模低报）与 `review_by_scope`（审查归属）只在 `--staged` 跑**，工作区全量 / `pre-push` 会跳过它们；`cherry-pick` / `rebase` / `--no-verify` 绕过 `pre-commit` 后这两项没有本地兜底，只能靠目标项目的 CI 或人工审查（已知局限）。每项和总预算有上限，写在根目录 `gate.conf`（整数秒，默认值是保守下限）：每次运行末尾打印耗时表，某项到 80% 会提示——按耗时表手动校准，闸门**不会自动改** `gate.conf`；超时按拦截处理并退出码 3。增量缓存放 `<git-dir>/gate-cache/`，不进仓库、不提交；本地伪造缓存与 `--no-verify` 同级，`pre-push` 工作区全量能兜住常规项，但兜不住只在 `--staged` 跑的 `scale` / `review_by_scope`。`.gitignore` / `.gitattributes` 变更会触发 gate_b / debt / links / architecture 重跑。
 
 在这一切之前，最贵的那道闸门是人：修 bug 在形成根因假设之前，必须有一条**已经对这个 bug 变红过**的命令。
 
@@ -117,7 +121,7 @@ bash scripts/scaffold-update.sh ../my-project-name           # 预览，不写�
 bash scripts/scaffold-update.sh ../my-project-name --write   # 写盘（不提交）
 ```
 
-只碰 `templates/` 里出现过的路径，`src/` 和 `tasks/` 一概不动。裁决、冲突现场、全部开关在 [`UPDATE.md`](UPDATE.md)。
+只碰 `templates/` 里出现过的路径，`src/` 和 `tasks/` 一概不动。`gate.conf` 属于 `content`：项目已有自己的校准不会被覆盖，没有时同步补上模板默认。裁决、冲突现场、全部开关在 [`UPDATE.md`](UPDATE.md)。
 
 ## 其余文档
 

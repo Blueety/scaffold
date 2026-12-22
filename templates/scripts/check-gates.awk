@@ -29,6 +29,7 @@ BEGIN {
     JOURNAL_SECS[9]  = "雾区变化"
     JOURNAL_SECS[10] = "一致性走查"
     JOURNAL_SECS[11] = "结束状态"
+    JOURNAL_SECS[12] = "用户路径走查"
 
     REVIEW_SECS[1] = "审查范围"
     REVIEW_SECS[2] = "审查者原文"
@@ -41,7 +42,7 @@ BEGIN {
     GATE_ALLOWED["plan"]    = " tier type "
     GATE_ALLOWED["prd"]     = " tier "
     GATE_ALLOWED["slice"]   = " tier type status commit "
-    GATE_ALLOWED["journal"] = " status commit rejections "
+    GATE_ALLOWED["journal"] = " status commit rejections walkthrough "
     GATE_ALLOWED["review"]  = " "
 
     # 断链检查只认这些扩展名。见 emit_link 里的说明。
@@ -78,6 +79,7 @@ BEGIN {
         if (incom) { report_unclosed(prev_file); incom = 0 }
         prev_file = FILENAME
         GATE_N = 0; split("", GV)
+        split("", GATE_PRESENT); split("", GATE_BADVAL)
         GATE_BAD_START = 0; GATE_MISPLACED = 0
         split("", NEAR_MISS)
         GATE_OPEN = (line == "<!-- gate")
@@ -323,6 +325,7 @@ function gate_hint(kind, k) {
     if (k == "type")   return (kind == "slice") ? "slice" : "feat"
     if (k == "status") return (kind == "slice") ? "pending" : "DONE"
     if (k == "commit") return "3f9a1c2"
+    if (k == "walkthrough") return "done"
     return "0"
 }
 
@@ -341,6 +344,7 @@ function gate_value_ok(kind, k, v) {
     }
     if (k == "commit")     return v ~ /^[^ \t]+$/
     if (k == "rejections") return v ~ /^[0-9]+$/
+    if (k == "walkthrough") return v == "done" || v == "na" || v == "failed"
     return 0
 }
 
@@ -379,8 +383,10 @@ function gate_check(kind,   i, l, k, v, p, allowed, keys) {
             continue
         }
         if (k in GV) { V("gate 头块里 `" k "` 写了两遍：一个文件只有一个 " k " 值"); continue }
+        GATE_PRESENT[k] = 1              # 键存在（哪怕留空）——journal 用它区分新 / 旧格式
         if (v == "") continue            # 留空 = 还没填，交给各自的检查
         if (!gate_value_ok(kind, k, v)) {
+            GATE_BADVAL[k] = 1
             V("gate 头块 `" k ": " v "` 取值不对 —— 正确写法 `" k ": " gate_hint(kind, k) "`")
             continue
         }
@@ -787,7 +793,139 @@ function prd_check(   acc) {
 
 # ---------------------------------------------------------------- journal.md
 
-function journal_check(   i, missing, end_state, verify, changed) {
+# 用户路径走查的必填字段（只判形式：字段有值，不判内容质量）。
+# 只在 journal 头块带 `walkthrough:` 键（新格式）时调用；旧格式（无此键）整体豁免。
+#
+# 走查字段一律只在 `## 用户路径走查` 这一节的正文里找：其它节（如 `## 遇到的问题`）
+# 里写一个同名 `- **证据**:` 不能替走查节充数。md_section 把节内容放进 S[1..SW_N]。
+SW_N = 0
+
+function walk_section_load() {
+    SW_N = md_section("用户路径走查")
+}
+
+function walk_field_line(lbl,   i) {
+    for (i = 1; i <= SW_N; i++)
+        if (S[i] ~ field_line_pat(lbl)) return i
+    return 0
+}
+
+function walk_field_value(lbl,   start, i, v) {
+    start = walk_field_line(lbl)
+    if (start == 0) return ""
+    v = field_value_of(S[start])
+    if (v != "") return v
+    i = start
+    while (++i <= SW_N) {
+        if (S[i] ~ field_line_pat(lbl)) return ""
+        if (S[i] ~ /^[ \t]*- \*\*/) return ""
+        if (S[i] ~ /^[[:space:]]*#/) return ""
+        if (S[i] !~ /^[[:space:]]*$/) return S[i]
+    }
+    return ""
+}
+
+# 走查字段里的模板占位符：trim 后以 `<` 开头、`>` 结尾（模板写的是
+# `<T1 实现者 / ...>`、`<实际操作 → 实际结果>` 这类）。步骤行前面常见 `1. `，
+# 去掉列表编号 / 项目符号之后同样判。**不改全局 is_placeholder**：别的字段里
+# 尖括号可能是真值（例如示例代码 / 类型签名），只对走查字段用这条判据。
+function walk_placeholder(s,   t, g) {
+    t = s
+    sub(/^[ \t]+/, "", t)
+    sub(/[ \t]+$/, "", t)
+    if (t == "") return 0
+    if (substr(t, 1, 1) == "<" && substr(t, length(t), 1) == ">") return 1
+    g = t
+    sub(/^[-*+][ \t]+/, "", g)
+    sub(/^[0-9]+[.)][ \t]*/, "", g)
+    sub(/^[ \t]+/, "", g)
+    sub(/[ \t]+$/, "", g)
+    if (g != "" && substr(g, 1, 1) == "<" && substr(g, length(g), 1) == ">") return 1
+    g = t
+    gsub(/[[:space:]]/, "", g); gsub(/`/, "", g)
+    if (g != "" && is_placeholder(g)) return 1
+    g = t
+    sub(/^[-*+][ \t]+/, "", g)
+    sub(/^[0-9]+[.)][ \t]*/, "", g)
+    gsub(/[[:space:]]/, "", g); gsub(/`/, "", g)
+    if (g != "" && is_placeholder(g)) return 1
+    return 0
+}
+
+function walk_field_filled(lbl,   start, i, l, s, body, g) {
+    near_miss(lbl)
+    start = walk_field_line(lbl)
+    if (start == 0) return 0
+    s = field_value_of(S[start])
+    if (s != "" && !walk_placeholder(s)) return 1
+    body = ""
+    i = start
+    while (++i <= SW_N) {
+        l = S[i]
+        if (l ~ field_line_pat(lbl)) break
+        if (l ~ /^[ \t]*- \*\*/) break
+        if (l ~ /^[[:space:]]*#/) break
+        gsub(/<!--.*-->/, "", l)
+        sub(/^[[:space:]]*[-*+][[:space:]]*/, "", l)
+        if (l ~ /^[[:space:]]*$/) continue
+        if (walk_placeholder(l)) continue
+        g = l; gsub(/[[:space:]]/, "", g); gsub(/`/, "", g)
+        if (g == "") continue
+        if (g ~ /^`+$/) continue
+        body = body g
+    }
+    return (body != "")
+}
+
+function walk_field(lbl, wt) {
+    if (!walk_field_filled(lbl))
+        V("「## 用户路径走查」（walkthrough: " wt "）里「" lbl "」为空")
+}
+
+function check_walk_fields(wt,   t) {
+    walk_section_load()
+    if (wt == "done") {
+        walk_field("执行者", wt)
+        walk_field("步骤与结果", wt)
+        walk_field("证据", wt)
+        if (!walk_field_filled("结论")) {
+            V("「## 用户路径走查」（walkthrough: done）里「结论」为空（须为「通过」）")
+        } else {
+            t = walk_field_value("结论")
+            gsub(/^[ \t]+/, "", t); gsub(/[ \t]+$/, "", t)
+            if (t != "通过")
+                V("「## 用户路径走查」的「结论」在 walkthrough: done 时必须是「通过」（精确匹配），现在是 `" t "`")
+        }
+        t = walk_field_value("走查打回次数")
+        gsub(/^[ \t]+/, "", t); gsub(/[ \t]+$/, "", t)
+        if (t == "")
+            V("「## 用户路径走查」（walkthrough: done）里「走查打回次数」为空（写十进制整数，如 0）")
+        else if (t !~ /^[0-9]+$/)
+            V("「## 用户路径走查」的「走查打回次数」必须是十进制整数（如 0 / 1），现在是 `" t "`")
+        return
+    }
+    if (wt == "na") {
+        if (!walk_field_filled("不适用理由或等价替代"))
+            V("「## 用户路径走查」（walkthrough: na）里「不适用理由或等价替代」为空 —— 不适用必须写理由或 CLI / API 等价替代")
+        return
+    }
+    if (wt == "failed") {
+        walk_field("执行者", wt)
+        walk_field("步骤与结果", wt)
+        walk_field("证据", wt)
+        walk_field("卡点", wt)
+        if (!walk_field_filled("结论")) {
+            V("「## 用户路径走查」（walkthrough: failed）里「结论」为空（须为「未通过」）")
+        } else {
+            t = walk_field_value("结论")
+            gsub(/^[ \t]+/, "", t); gsub(/[ \t]+$/, "", t)
+            if (t != "未通过")
+                V("「## 用户路径走查」的「结论」在 walkthrough: failed 时必须是「未通过」（精确匹配），现在是 `" t "`")
+        }
+    }
+}
+
+function journal_check(   i, missing, end_state, verify, changed, wt_present, wt) {
     gate_check("journal")
     missing = 0
     for (i = 1; i <= 11; i++) {
@@ -798,10 +936,29 @@ function journal_check(   i, missing, end_state, verify, changed) {
     }
     if (missing > 0) return
 
+    # 走查形式检查（只查形式）。新格式 marker = 头块里**存在** `walkthrough:` 键
+    # （空值也算存在）；没有这个键的旧 journal 按旧格式豁免——不要求第 12 节，
+    # 也不检查走查字段，存量项目同步后历史任务不会被新闸门打红。
+    wt_present = ("walkthrough" in GATE_PRESENT)
+    wt = gate_value("walkthrough")
+    if (wt_present) {
+        if (!has_section(JOURNAL_SECS[12])) {
+            V("缺「## " JOURNAL_SECS[12] "」一节（头块有 `walkthrough:` 键的新格式 journal 必须带第 12 节）")
+        } else if (wt != "") {
+            check_walk_fields(wt)
+        }
+    }
+
     # 头块里的 status 没填 = 这个任务还没收尾（journal.md 按设计在 Step 3.11 才写，
     # 而 Step 3.9 的 `git add .` 会先把一份空模板扫进提交）。这时不查收尾字段：
     # 填了才校验，没填不算违规。
     end_state = gate_value("status")
+    if (wt_present && end_state != "") {
+        if (wt == "" && !("walkthrough" in GATE_BADVAL))
+            V("结束状态已填，但头块的 `walkthrough:` 没填 —— 写 done / na / failed（不适用写 na 并给理由；正确写法 `walkthrough: done`）")
+        if (wt == "failed" && (end_state == "DONE" || end_state == "DONE_WITH_CONCERNS"))
+            V("用户路径走查未通过（walkthrough: failed）时结束状态不许写 DONE 或 DONE_WITH_CONCERNS —— 只许 BLOCKED / NEEDS_CONTEXT，或修复后重走")
+    }
     if (end_state == "") return
 
     # 「主要提交」与结束状态绑定：BLOCKED / NEEDS_CONTEXT 的任务可能一次提交都没有。

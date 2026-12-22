@@ -269,6 +269,14 @@ for h in $hooks; do
 done
 if [ -z "$miss" ]; then ok "每个钩子都在 mechanism 清单里（$hooks）"
 else no "钩子没标 mechanism:$miss"; fi
+# 新增机制文件（验证者 / 走查 skill）也必须登记，否则本地一改覆盖不回来
+for k in "docs/agents/验证者.md" "skills/user-walkthrough/SKILL.md"; do
+    if grep -qx "mechanism $k" "$REPO_ROOT/templates/.scaffold-kinds"; then
+        ok "新机制文件在 mechanism 清单里：$k"
+    else
+        no "新机制文件没标 mechanism：$k"
+    fi
+done
 
 # 本地改了钩子、模板那一版没动 —— 也必须取模板版。
 # 只判「两边都改过」的话，这个场景会被当成「本地改过，模板没动」原样放行，
@@ -401,6 +409,172 @@ else
     else
         no "展开旧版模板失败"
     fi
+fi
+
+# ---------------------------------------------------------------- 13c. 用户路径走查升级
+
+echo "== 用户路径走查升级：新机制文件新增、旧 journal 不被新闸门打红 =="
+# 旧脚手架 = 当前模板去掉这两个新机制文件（模拟升级前的版本）；提交后再把当前模板放回去
+# 作为新版，这样基线旧提交与新版模板同时存在于同一个脚手架仓库里。
+OLDS="$TMP/scaf-walk"
+mkdir -p "$OLDS/scripts"
+cp -r "$REPO_ROOT/templates" "$OLDS/templates"
+cp "$REPO_ROOT/init.sh" "$OLDS/init.sh"
+cp "$UPDATE" "$OLDS/scripts/scaffold-update.sh"
+rm -f "$OLDS/templates/docs/agents/验证者.md"
+rm -rf "$OLDS/templates/skills/user-walkthrough"
+grep -vxF 'mechanism docs/agents/验证者.md' "$OLDS/templates/.scaffold-kinds" \
+    | grep -vxF 'mechanism skills/user-walkthrough/SKILL.md' > "$OLDS/templates/.scaffold-kinds.tmp"
+mv "$OLDS/templates/.scaffold-kinds.tmp" "$OLDS/templates/.scaffold-kinds"
+git -C "$OLDS" init -q .
+git -C "$OLDS" add -A >/dev/null 2>&1
+git -C "$OLDS" -c user.email=t@t -c user.name=t commit -qm old-tpl
+mkdir -p "$TMP/gen-old-walk"
+if ( cd "$TMP/gen-old-walk" && "$B" "$OLDS/init.sh" walkproj >/dev/null 2>&1 ); then
+    P="$TMP/p16"; cp -r "$TMP/gen-old-walk/walkproj" "$P"
+    # 历史任务：旧格式 journal（无 walkthrough 键、11 节、头块 status: DONE）
+    mkdir -p "$P/tasks/2026-01-05-hist"
+    cat > "$P/tasks/2026-01-05-hist/journal.md" <<'MD'
+<!-- gate
+status: DONE
+commit: abc1234
+rejections: 0
+-->
+
+# 执行日志
+
+## 目标
+
+- 旧任务
+
+## 主要提交
+
+- `abc1234`
+
+## 改动文件清单
+
+| 文件 | 改动 |
+|---|---|
+| `src/a.sh` | 新增 |
+
+## 验证结果
+
+| 命令 | 结果 |
+|---|---|
+| `bash scripts/check-gates.sh` | 通过 |
+
+## 遇到的问题
+
+- 无
+
+## 下次注意什么
+
+- 无
+
+## 涉及的 ADR
+
+- 无
+
+## 下一步
+
+- 无
+
+## 雾区变化
+
+- **解掉的雾区项**: 无
+- **新增的雾区项**: 无
+
+## 一致性走查
+
+- **本次是否走查**: 未到触发条件
+
+## 结束状态
+
+- DONE
+MD
+    commit_all "$P" init
+
+    # 新版模板回到旧脚手架，提交为新 HEAD；项目里的基线仍指向 old-tpl
+    cp -r "$REPO_ROOT/templates/." "$OLDS/templates/"
+    git -C "$OLDS" add -A >/dev/null 2>&1
+    git -C "$OLDS" -c user.email=t@t -c user.name=t commit -qm new-tpl
+    UPW="$OLDS/scripts/scaffold-update.sh"
+
+    out="$("$B" "$UPW" "$P" --write 2>&1)"; rc=$?
+    [ "$rc" -eq 0 ] && ok "旧项目同步成功（退出码 0）" || { no "旧项目同步成功（退出码 $rc）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; }
+    has "新增   docs/agents/验证者.md" "$out" "同步新增验证者角色文件"
+    has "新增   skills/user-walkthrough/SKILL.md" "$out" "同步新增走查 skill"
+    sed 's/{{PROJECT_NAME}}/walkproj/g' "$REPO_ROOT/templates/docs/agents/验证者.md" > "$TMP/expect-verifier.md"
+    if cmp -s "$TMP/expect-verifier.md" "$P/docs/agents/验证者.md"; then ok "验证者文件内容等于当前模板"; else no "验证者文件内容等于当前模板"; fi
+    sed 's/{{PROJECT_NAME}}/walkproj/g' "$REPO_ROOT/templates/skills/user-walkthrough/SKILL.md" > "$TMP/expect-walk.md"
+    if cmp -s "$TMP/expect-walk.md" "$P/skills/user-walkthrough/SKILL.md"; then ok "走查 skill 内容等于当前模板"; else no "走查 skill 内容等于当前模板"; fi
+    has "存量违规 0 条" "$out" "同步后自检报 0 条存量违规（历史 journal 未变红）"
+    if grep -q '^walkthrough:' "$P/tasks/2026-01-05-hist/journal.md"; then
+        no "历史 journal 不应被改写（不应出现 walkthrough 键）"
+    else
+        ok "历史 journal 保持旧格式原样"
+    fi
+
+    out="$("$B" "$UPW" "$P" --refresh-gate-count 2>&1)"; rc=$?
+    [ "$rc" -eq 0 ] && ok "同步后 target 闸门重查退出码 0" || { no "同步后 target 闸门重查退出码 0（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; }
+    out="$( cd "$P" && "$B" scripts/check-gates.sh 2>&1 )"; rc=$?
+    if [ "$rc" -eq 0 ]; then ok "同步后全量闸门零违规"; else no "同步后全量闸门零违规（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; fi
+    not "用户路径走查" "$out" "历史旧格式 journal 不报缺走查节"
+    ( cd "$P" && git add -A ) >/dev/null 2>&1
+    out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
+    [ "$rc" -eq 0 ] && ok "同步后 --staged 零违规" || { no "同步后 --staged 零违规（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; }
+else
+    no "用旧模板生成项目（init.sh 失败）"
+fi
+
+# ---------------------------------------------------------------- 13d. gate.conf：新默认新增，已有校准不覆盖
+
+echo "== gate.conf：项目已有校准不被覆盖，旧项目无配置时新增默认 =="
+# 旧脚手架 = 当前模板去掉 gate.conf（模拟升级前的版本）；先提交旧模板，
+# 生成旧项目后把当前模板放回并提交为新版。
+OLDSG="$TMP/scaf-gateconf"
+mkdir -p "$OLDSG/scripts"
+cp -r "$REPO_ROOT/templates" "$OLDSG/templates"
+cp "$REPO_ROOT/init.sh" "$OLDSG/init.sh"
+cp "$UPDATE" "$OLDSG/scripts/scaffold-update.sh"
+rm -f "$OLDSG/templates/gate.conf"
+grep -vxF 'content gate.conf' "$OLDSG/templates/.scaffold-kinds" > "$OLDSG/templates/.scaffold-kinds.tmp"
+mv "$OLDSG/templates/.scaffold-kinds.tmp" "$OLDSG/templates/.scaffold-kinds"
+git -C "$OLDSG" init -q .
+git -C "$OLDSG" add -A >/dev/null 2>&1
+git -C "$OLDSG" -c user.email=t@t -c user.name=t commit -qm old-tpl-gateconf
+mkdir -p "$TMP/gen-old-gateconf"
+if ( cd "$TMP/gen-old-gateconf" && "$B" "$OLDSG/init.sh" gateproj >/dev/null 2>&1 ); then
+    # 新版模板回到旧脚手架
+    cp -r "$REPO_ROOT/templates/." "$OLDSG/templates/"
+    git -C "$OLDSG" add -A >/dev/null 2>&1
+    git -C "$OLDSG" -c user.email=t@t -c user.name=t commit -qm new-tpl-gateconf
+    UPG="$OLDSG/scripts/scaffold-update.sh"
+
+    # 项目已有自己的校准：同步时跳过、不覆盖
+    P="$TMP/p16-gateconf-local"; cp -r "$TMP/gen-old-gateconf/gateproj" "$P"
+    [ -f "$P/gate.conf" ] && no "旧模板生成的项目不应已有 gate.conf" || ok "旧模板生成的项目没有 gate.conf"
+    printf '# 本项目校准\nlimit.gate_b=99\n' > "$P/gate.conf"
+    cp "$P/gate.conf" "$TMP/gateconf-custom.before"
+    commit_all "$P" custom-conf
+    out="$("$B" "$UPG" "$P" --write 2>&1)"; rc=$?
+    [ "$rc" -eq 0 ] && ok "已有自定义 gate.conf 时同步成功" || { no "已有自定义 gate.conf 时同步成功（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,20p' | sed 's/^/    | /'; }
+    has "跳过   gate.conf（项目已有同名文件，不是模板来的）" "$out" "预览把已有 gate.conf 标为跳过"
+    if cmp -s "$P/gate.conf" "$TMP/gateconf-custom.before"; then ok "已有自定义 gate.conf 未被覆盖"; else no "已有自定义 gate.conf 被覆盖"; fi
+
+    # 项目没有 gate.conf：同步后新增模板默认
+    P="$TMP/p16-gateconf-new"; cp -r "$TMP/gen-old-gateconf/gateproj" "$P"
+    commit_all "$P" init
+    out="$("$B" "$UPG" "$P" --write 2>&1)"; rc=$?
+    [ "$rc" -eq 0 ] && ok "项目没有 gate.conf 时同步成功" || { no "项目没有 gate.conf 时同步成功（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,20p' | sed 's/^/    | /'; }
+    has "新增   gate.conf" "$out" "同步新增默认 gate.conf"
+    if [ -f "$P/gate.conf" ] && cmp -s "$P/gate.conf" "$REPO_ROOT/templates/gate.conf"; then
+        ok "新增的 gate.conf 等于当前模板"
+    else
+        no "新增的 gate.conf 等于当前模板"
+    fi
+else
+    no "用旧模板生成项目（init.sh 失败）"
 fi
 
 # ---------------------------------------------------------------- 14. merge-file 出错

@@ -67,8 +67,8 @@ git config core.hooksPath .githooks
 | `docs/commands.md` | 验证命令写死在文档里，不让 AI 猜 |
 | `docs/pitfalls.md` | 踩过的坑：问题 / 现象 / 原因 / 解决 |
 | `docs/adr/` | 决策记录 |
-| `docs/agents/` | 两个角色的提示词（架构师 / 执行者）+ 任务分级 |
-| `skills/` | 7 个流程：tdd、refactor、bug-fix、pre-review、receiving-review、research、self-audit |
+| `docs/agents/` | 三个角色的提示词（架构师 / 执行者 / 验证者）+ 任务分级 |
+| `skills/` | 9 个流程：tdd、refactor、bug-fix、pre-review、receiving-review、research、repo-audit、self-audit、user-walkthrough |
 | `tasks/README.md` | 任务目录怎么建、怎么归档、闸门升级后的存量违规怎么治 |
 | `tasks/_template/` | prd、plan、journal、review、slice 五个模板 |
 | `scripts/check-gates.sh` `.awk` | 闸门检查器 |
@@ -87,14 +87,17 @@ flowchart TD
     C1 --> D
     D[架构师派执行者子 agent<br/>只给 prd + plan<br/>不给规划过程的对话]
     D --> F[按 plan 实施 → 跑验证 → 闸门 B 清理]
-    F --> H{档位?}
+    F --> W[用户路径走查<br/>T0 豁免 / T1 自走 / T2 审查者 / T3 独立验证者]
+    W --> H{档位?}
     H -->|T1| K[自审 diff]
-    H -->|T2 / T3| I[独立子 agent 双轴审查<br/>产出 review.md]
+    H -->|T2 / T3| I[独立子 agent 双轴审查<br/>含 T2 走查 / 产出 review.md]
     I --> J[人读裁决单<br/>检查点 ②]
     J --> G
     K --> G
     G[commit] --> L[journal.md<br/>证据 + 每条提醒标去向]
 ```
+
+真实用户路径走查不是「接口测试全绿就算过」：T0 豁免；T1 由实现者从真实用户入口走一遍；T2 由独立审查者走（能起界面 / 运行就自己走，起不了就核对执行者按同一 skill 提供的证据，并在 `review.md` 写明来源是审查者实测还是执行者提供）；T3 或面向用户交付派全新上下文的**独立验证者**，只给产品入口、使用说明、`prd.md` 验收标准与测试账号，不看代码 / plan 实现细节 / diff / 会话历史。走不通就打回，修完重走完整路径；失败记录保留，未通过不许 `DONE`。
 
 ### 档位：先量事实，再决定重量
 
@@ -131,13 +134,15 @@ flowchart TD
 - `[DEBUG-` 残留
 - `docs/architecture.md` 的模块表 vs 实际模块目录（双向）
 - `plan.md`：头块里的档位 / 类型，正文里的目标 / 相关文件 / 验证命令 / 步骤表 / 确认清单
-- `journal.md`：章节齐全、头块里的结束状态合法、验证结果有内容且不写「应该可以」、每条提醒都有去向
+- `journal.md`：章节齐全（含用户路径走查，仅新格式）、头块里的结束状态与走查值合法、`walkthrough: failed` 不许 `DONE` / `DONE_WITH_CONCERNS`、验证结果有内容且不写「应该可以」、每条提醒都有去向
 - 切片文件、`review.md`（T2/T3 必须存在且填全）
 - **规模低报**：`src/` 下累计 ≥4 个文件却没有 T2/T3 声明
 
 被拦下就补内容，不要 `--no-verify` 绕过。
 
-检查跑在三个时机：`git commit` 前查这次要提交的内容、`git merge` 时查合并结果、`git push` 前再跑一次全量自查（`cherry-pick` / `rebase` / `am` 造出来的提交没有钩子入口，只能靠这一步补）。
+检查跑在三个时机：`git commit` 前查这次要提交的内容、`git merge` 时查合并结果、`git push` 前再跑一次工作区全量自查（不读增量缓存；`cherry-pick` / `rebase` / `am` 造出来的提交没有钩子入口，靠这一步补常规项）。提交钩子默认**增量**（`--staged --incremental`）：先物化并核对整个索引，再按本次改动只重跑受影响的检查，输出模式、基线树、改动数与跳过/重跑原因；`git merge` 走 `--staged` 全量，`git push` 走工作区全量，拿不准（路径含特殊字符、缓存损坏、切分支、改配置或闸门脚本等）自动退回全量。**`scale`（规模低报）与 `review_by_scope`（审查归属）只在 `--staged` 跑**，工作区全量 / `pre-push` 会跳过它们；`cherry-pick` / `rebase` / `--no-verify` 绕过 `pre-commit` 后这两项没有本地兜底，靠目标项目的 CI 或人工审查（已知局限）。
+
+每次运行末尾会打印每项耗时 / 上限 / 占比（跳过项标 `skipped`）。单项和总预算上限在根目录 `gate.conf`（整数秒；`--staged` 从索引读、全量从工作区读；文件不存在用内置默认；未知键 / 重复键 / 非正整数退出码 2）。默认值只是保守下限：按耗时表手动校准，达到 80% 会有提示，但闸门**不会自动改写** `gate.conf`。超时立即终止该项进程组并停止后续检查，按拦截处理（退出码 3；违规与超时并存也取 3，分别列明）。增量缓存放 `<git-dir>/gate-cache/`，不进仓库、不提交，本地可伪造与 `--no-verify` 同级——`git push` 前工作区全量自查能兜住常规项，但兜不住只在 `--staged` 跑的 `scale` / `review_by_scope`（靠目标项目 CI / 人工审查，已知局限）。
 
 ## 几个不太直观、但关键的决定
 
@@ -162,9 +167,9 @@ bash scripts/scaffold-update.sh /path/to/my-project --write    # 写盘（脚本
 它只碰 `templates/` 里出现过的路径，`src/`、`tasks/<任务>/`、`.git/` 一概不动。文件分两类（`templates/.scaffold-kinds`）：
 
 - **mechanism**（角色提示词、`skills/*`、闸门脚本、钩子、任务模板）：取模板版，本地改动备份到现场目录。这类文件本地改了，说明该往上反馈，不是该留一份分叉
-- **content**（`docs/commands.md`、`docs/pitfalls.md`、`AGENTS.md` 正文等）：走三方合并；反复冲突的用 `--keep-local` / `--union` 裁决一次，之后不再打扰
+- **content**（`docs/commands.md`、`docs/pitfalls.md`、`AGENTS.md` 正文、`gate.conf` 等）：走三方合并；项目已有同名 `gate.conf` 时同步不会覆盖本地校准，没有时新增模板默认；反复冲突的用 `--keep-local` / `--union` 裁决一次，之后不再打扰
 
-基线从 `.scaffold-version` 记的提交来（生成时就写进项目，`init` 记下当时的脚手架提交）；老项目没有这个文件时，按内容在脚手架历史里比对，挑最像的版本并报一致率。
+基线从 `.scaffold-version` 记的提交来（生成时就写进项目，`init` 记下当时的脚手架提交）；老项目没有这个文件时，按内容在脚手架历史里比对，挑最像的版本并报一致率。同步带来新机制文件（如验证者角色、用户路径走查 skill）会自动新增；历史任务的 journal 没有 `walkthrough:` 键时按旧格式豁免，不会因新增走查检查变红，回填是可选的——但新任务模板带这个键，**不要删**。
 
 ## 它不适用于
 

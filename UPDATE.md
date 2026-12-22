@@ -31,6 +31,31 @@ bash scripts/scaffold-update.sh ../my-project-name --write   # 真的写
 
 模板删掉一种约定时，项目里已经按旧约定生成的东西不会自己消失。更新器只碰 `templates/` 里出现过的路径（外加它自己的 `.scaffold-version`）：`tasks/<任务>/tmp/` 里的数据它不会动，也不会提示该怎么处理（预览里的「模板删掉」只覆盖模板文件本身）。所以按版本记在这里，同步完自己走一遍。
 
+### 用户路径走查模板（journal 新增 `walkthrough:` 键）
+
+这次升级带来：
+
+- 新机制文件 `docs/agents/验证者.md`、`skills/user-walkthrough/SKILL.md`（均标 `mechanism`，同步时自动新增）；
+- 任务模板升级（`plan.md` / `prd.md` / `journal.md` / `review.md`，也是 `mechanism`，取模板版）：`plan.md` 加「## 用户路径走查」，`journal.md` 的第 12 节加「## 用户路径走查」与头块 `walkthrough:` 键，`prd.md` / `review.md` 同步验收与来源说明。
+
+**历史 journal 不会被新闸门打红。** 判定只认头块有没有 `walkthrough:` 键：没有这个键 → 按旧格式豁免，不要求第 12 节、不检查走查字段（不加日期兜底）。旧项目同步后历史任务原样保留即可。
+
+**回填是可选的，不是治理项。** 还在长期读的旧任务想补，就按当前 `tasks/_template/journal.md` 在头块加 `walkthrough:`（`done` / `na` / `failed`，空 = 未填）并在正文加第 12 节；**只加键不写节会被闸门拦**。值域与形式：`done` 结论须为「通过」，`failed` 结论须为「未通过」；`failed` 时 `status` 只许 `BLOCKED` / `NEEDS_CONTEXT`（禁 `DONE` / `DONE_WITH_CONCERNS`）；`na` 必须写「不适用理由或等价替代」；`done` 必填 `执行者` / `步骤与结果` / `证据` / `结论` / `走查打回次数`（十进制整数），`failed` 必填 `执行者` / `步骤与结果` / `证据` / `卡点` / `结论`。
+
+**不要删除新模板的 `walkthrough:` 键。** 删键会让这份 journal 退回旧格式豁免，等于绕过新检查——这属于表单伪装的剩余风险，靠审查和人看，文档写明不要删。
+
+**口径不变**：`rejections:` 仍只数 `review.md`「逐条处理」条目数；走查打回单独记 journal 走查段的「走查打回次数」，不混入。走查证据与 T3 验证者报告放 `tasks/<任务>/evidence/walkthrough/` 随任务提交；T2 走查来源（审查者实测 / 执行者提供）写进 `review.md`。
+
+### 闸门增量、超时与 `gate.conf`（`content`）
+
+这次升级带来：
+
+- 根目录新增 `gate.conf`（模板文件，`content` 分类）：纯文本 `key=value` 整数秒，给每个检查项和总预算设上限。默认值只是保守下限，项目按自己跑出来的耗时表校准；**闸门不会自动改写它**。同步时：项目已有 `gate.conf` 不会被覆盖（更新器报告「跳过」并将它视为本地校准），项目没有则新增模板默认。`--staged` 从索引读配置（未暂存的配置改动不生效），全量从工作区读；文件不存在用内置默认；未知键 / 重复键 / 0 / 小数 / 字母退出码 2。
+- `scripts/check-gates.sh` / `.awk` 与三个钩子（`mechanism`）升级：`pre-commit` 默认 `--staged --incremental`（只重跑受本次改动影响的项），`pre-merge-commit` 经 `pre-commit --full` 走 `--staged` 全量，`pre-push` 走工作区全量（不读增量缓存）；`--staged`（不带 `--incremental`）仍是全量语义，`--debt` 不变。超时（单项上限或 `limit.total` 总预算）退出码 3，违规+超时并存也取 3 并在输出分别列明；每次运行末尾打印每项耗时 / 上限 / 占比，达到 80% 提示但不自动调高。**注意 `scale` 与 `review_by_scope` 是 `--staged` 专属、工作区全量 / `pre-push` 会跳过**：`cherry-pick` / `rebase` / `--no-verify` 等绕过 `pre-commit` 后这两项靠目标项目 CI 或人工审查兜底（已知局限）；macOS/BSD `date` 下耗时与 80% 判定精度为整秒，setup 阶段命令中途无法打断、超总预算在收尾前按 exit 3 拦截。
+- 增量缓存放 `<git-dir>/gate-cache/`（`meta`、`scope.cache`、`scale.cache`）：**不进仓库、不提交、不随 clone 或同步走**。只有 `--staged` 通过后才原子更新 `baseline_tree`（最近一次完全验证通过的索引树）；切分支 / 换提交、改 `gate.conf` 或机制文件 / `.gitattributes` / `MODULE_ROOT`、任意路径存在性变化（新增 / 删除 / 重命名 / 换类型，含工作区未暂存删除）、缓存损坏、任务子树或工作区 `tasks/` 变脏、索引有未合并条目，都会让缓存失效并退回全量或重跑对应项。本地可伪造 `.git/gate-cache`，与 `--no-verify` 同级；`pre-push` 工作区全量能兜住常规项，但 `scale` / `review_by_scope` 只在 `--staged` 跑、`pre-push` 跳过，靠目标项目 CI / 人工审查兜底（已知局限）。
+- 校准方法：跑一次全量 / 增量，看末尾耗时表；某项接近上限（≥80% 会有提示）就手动改 `gate.conf` 对应键。默认值来源是基线实测（常规内部检查 30s、prepare 60s、task_files 60s、review_by_scope 90s、总预算 300s），不是跨项目常数。
+- `.gitignore` / `.gitattributes` 变更会触发 gate_b / debt / links / architecture 重跑（排除与物化口径变了）。
+
 ### `8e5f11a` 起：`tasks/*/tmp/` 不再被忽略
 
 旧模板的 `.gitignore` 有 `tasks/**/tmp/`，`tasks/README.md` 的目录树也列着 `tmp/`；`8e5f11a` 两处都删了，一次性产物改放系统临时目录。旧项目同步之后：
@@ -81,8 +106,8 @@ bash scripts/scaffold-update.sh ../p --accept-guess          # 确认可用，�
 
 | 分类 | 例子 | 本地与模板不一致时 |
 |---|---|---|
-| `mechanism` | `docs/agents/*`、`skills/*`、`scripts/check-gates.*`、`.githooks/*`、`tasks/_template/*` | 取模板版；本地改动备份到现场。不论模板那一版动没动——这类文件本地改了应当报上游，而不是留着 |
-| `content` | `AGENTS.md`、`docs/commands.md`、`docs/pitfalls.md` | 照常三方合并；想免掉反复冲突用下面的裁决 |
+| `mechanism` | `docs/agents/*`、`skills/*`、`scripts/check-gates.*`、`.githooks/*`、`tasks/_template/*` | 取模板版；本地改动备份到现场。不论模板那一版动没动——这类文件本地改了应当报上游，而不是留着。新增的 `docs/agents/验证者.md`、`skills/user-walkthrough/SKILL.md` 也按此自动新增 |
+| `content` | `AGENTS.md`、`docs/commands.md`、`docs/pitfalls.md`、`gate.conf` | 照常三方合并；项目已有同名 `gate.conf` 时不覆盖（跳过）；想免掉反复冲突用下面的裁决 |
 | 未列出 | 其余 | 默认三方合并，和不分类时一样 |
 
 清单在 `templates/.scaffold-kinds`，只影响更新器，闸门不读它。

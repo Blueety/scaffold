@@ -20,6 +20,7 @@ mechanism scripts/check-gates.sh
 mechanism scripts/check-gates.awk
 mechanism docs/agents/架构师.md
 mechanism docs/agents/执行者.md
+mechanism docs/agents/验证者.md
 mechanism docs/agents/任务分级.md
 mechanism skills/bug-fix/SKILL.md
 mechanism skills/pre-review/SKILL.md
@@ -29,6 +30,7 @@ mechanism skills/repo-audit/SKILL.md
 mechanism skills/research/SKILL.md
 mechanism skills/self-audit/SKILL.md
 mechanism skills/tdd/SKILL.md
+mechanism skills/user-walkthrough/SKILL.md
 mechanism tasks/_template/prd.md
 mechanism tasks/_template/plan.md
 mechanism tasks/_template/journal.md
@@ -36,3 +38,4 @@ mechanism tasks/_template/review.md
 mechanism tasks/_template/slice.md
 
 content docs/defect-baseline.md
+content gate.conf

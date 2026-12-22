@@ -27,7 +27,7 @@ rely on the model complying; here the rules are **executable checks** — a hook
 instead of reminding the model once more.
 
 This scaffold ships exactly that. What it generates is markdown and plain POSIX sh: project
-rules and role prompts, eight process skills, five task templates, a gate checker
+rules and role prompts, nine process skills, five task templates, a gate checker
 (`check-gates.sh` + `.awk`), and three git hooks. No language, framework, or dependency — you
 bring the stack, the skeleton only fixes **how the AI is expected to work**.
 
@@ -61,11 +61,40 @@ and field named; fill it in, commit again, it passes.
 
 Other checks that run at the same moment: `journal.md` verification results must contain actual
 content and may not say "should work"; every reminder in `journal.md` must name where it went
-(`docs` / `adr` / `memory` / `journal`); `docs/architecture.md`'s module table must match the real
-`src/` directories in both directions; `[DEBUG-` leftovers are refused; a `shortcut:` marker
-without both a ceiling and an upgrade trigger (a deliberate simplification with no stated plan
-to pay it back) is refused; and a change touching four or more files under `src/` without a
-declared size tier is refused as under-reporting.
+(`docs` / `adr` / `memory` / `journal`); new-format `journal.md` files must fill in the user
+walkthrough too (header `walkthrough:` ∈ `done` / `na` / `failed`; `failed` forbids `DONE` /
+`DONE_WITH_CONCERNS`; older journals without the key are exempt); `docs/architecture.md`'s
+module table must match the real `src/` directories in both directions; `[DEBUG-` leftovers are
+refused; a `shortcut:` marker without both a ceiling and an upgrade trigger (a deliberate
+simplification with no stated plan to pay it back) is refused; and a change touching four or
+more files under `src/` without a declared size tier is refused as under-reporting.
+
+Acceptance is not tests alone. T0 is exempt from the walkthrough; at T1 the implementer walks
+the real entry point; at T2 the independent reviewer walks it (or, when the harness cannot
+launch the product, verifies the implementer's evidence and records the source); at T3 or
+user-facing delivery a fresh-context **independent verifier** gets only the product entry
+point, usage docs, acceptance criteria and test accounts — never the code or plan. A walk that
+fails is sent back; green tests do not override it.
+
+The commit hook runs **incrementally** by default (`--staged --incremental`: materialize and
+verify the whole index, then re-run only the checks affected by this change and print mode,
+baseline tree, change count, and skip/re-run reasons); `git merge` stays full (`--staged`),
+and `git push` runs a full worktree self-check without reading the incremental cache; anything
+uncertain falls back to full automatically. **`scale` (under-reported size) and
+`review_by_scope` (review coverage) are `--staged`-only**: full worktree / `pre-push` runs
+skip them, so after bypassing `pre-commit` via `cherry-pick` / `rebase` / `--no-verify` those
+two checks have no local backstop and rely on the target project's CI or human review (a known
+limitation). Each check and the total budget have a timeout in project-root `gate.conf`
+(integer seconds; `--staged` reads it from the index, full mode from the worktree; missing file
+means built-in defaults; unknown/duplicate keys and non-positive values exit 2). Defaults are
+conservative floors: each run ends with a timing table, warns at 80%, and **never rewrites**
+`gate.conf` (calibrate it by hand). A timeout kills that check's process group, stops the run,
+and exits 3 (blocked; coexisting violations and timeout are both listed and the status is
+still 3). The incremental cache lives in `<git-dir>/gate-cache/`, never in the repo; local
+forgery is on par with `--no-verify`; `pre-push` full worktree runs cover the regular checks
+but not the `--staged`-only `scale` / `review_by_scope`. `.gitignore` / `.gitattributes`
+changes re-run
+gate_b / debt / links / architecture.
 
 Before any of that, the expensive gate is human: a bug fix is not allowed to start forming a
 root-cause hypothesis until there is **one command that has actually gone red for this bug**.
@@ -173,7 +202,9 @@ bash scripts/scaffold-update.sh ../my-project-name --write   # write to disk (no
 ```
 
 It touches only paths that exist in `templates/`; `src/` and `tasks/` are never modified.
-Verdicts, conflict sites, and every switch are in [`UPDATE.md`](UPDATE.md).
+`gate.conf` is classified `content`: an existing project calibration is never overwritten, and
+projects without one receive the template default. Verdicts, conflict sites, and every switch
+are in [`UPDATE.md`](UPDATE.md).
 
 ## Other documents
 

@@ -20,6 +20,7 @@ my-project-name/
 ├── .gitignore             # Git 忽略规则
 ├── .gitattributes         # 锁 LF（脚本与钩子在 Linux/macOS 上必须无 CRLF）
 ├── .scaffold-kinds        # 模板文件分类：mechanism 本地一改就取模板 / content 按内容合并
+├── gate.conf              # 闸门单项超时与总预算（content：本地校准，同步不覆盖已有文件）
 ├── src/                   # 源代码目录（空）
 ├── scripts/
 │   ├── check-gates.sh     # 闸门检查器（plan / prd / journal / 切片 / review / 架构 / [DEBUG- 残留）
@@ -38,6 +39,7 @@ my-project-name/
 │   └── agents/
 │       ├── 架构师.md       # 架构师角色提示词
 │       ├── 执行者.md       # 执行者角色提示词
+│       ├── 验证者.md       # 独立验证者角色提示词（T3 / 面向用户交付的用户路径走查）
 │       └── 任务分级.md      # 档位判定：6 条信号 + 4 条升级规则
 ├── tasks/
 │   ├── README.md          # 任务目录说明
@@ -62,8 +64,10 @@ my-project-name/
     │   └── SKILL.md       # 重构：先造行为安全网，再改结构
     ├── research/
     │   └── SKILL.md       # 外查一手资料（后台子 agent + 带引用的 md）
-    └── tdd/
-        └── SKILL.md       # 测试驱动（seam 先约定）
+    ├── tdd/
+    │   └── SKILL.md       # 测试驱动（seam 先约定）
+    └── user-walkthrough/
+        └── SKILL.md       # 真实用户路径走查（按档位由实现者 / 审查者 / 独立验证者执行）
 ```
 
 ## 改完要跑
