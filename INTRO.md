@@ -2,7 +2,7 @@
 
 > 给第一次接触的人。读完你应该知道：它解决什么问题、怎么开始、一个任务走一遍长什么样、以及它不适合什么场景。
 >
-> 想直接动手：跳到 [快速开始](#快速开始)。
+> 想直接动手：看 [README 的「十分钟看到闸门拦一次」](README.md#十分钟看到闸门拦一次)。
 
 ## 一句话
 
@@ -31,31 +31,17 @@
 
 Phase 3 内部按档位分流（T0 免检、T1 落 plan 后直接做、T2 / T3 停两次），展开见[「一个任务走一遍」](#一个任务走一遍)。
 
-## 快速开始
+## 怎么开始（摘要）
 
-```powershell
-# Windows
-.\init.ps1 my-project-name
+最短路径——clone、init、Windows / Linux 命令、前十分钟看到闸门拦一次——在 [`README.md` 的「十分钟看到闸门拦一次」](README.md#十分钟看到闸门拦一次)。这里只留两件第一次接触要知道的事。
 
-# Linux / macOS / WSL
-bash init.sh my-project-name
-```
+平台状态：Windows、Linux、macOS 三平台都已在 CI 上实际跑过——Windows 做全量目录树校验与三个验收 fixture；Linux 做 `templates/` 与 `init.sh` 产物的逐字节比对并跑 fixture；macOS 用系统 bash 3.2 生成项目、再用系统 `/bin/sh` 跑闸门。
 
-生成完整骨架（文件清单见 README 的「生成的目录结构」）。`git init`、`core.quotepath=false`、`.githooks` 钩子都已经设好，不用重来。
-
-> Windows 这条路每次提交都在跑，是验过的。**Linux / macOS 目前只有代码层面的保证**——生成的脚本不用 bash 4 语法、不依赖 GNU 专有写法，但还没有在真机或 CI 上实际跑过（CI 写好了，仓库还没推）。遇到问题就当缺陷报，别当自己的环境问题。
-
-唯一要记住的是：`core.hooksPath` 存在 `.git/config` 里，**不随 clone 走**——把项目 clone 到别的机器后要重跑一次：
-
-```bash
-git config core.hooksPath .githooks
-```
-
-项目名允许字母、数字、`.`、`_`、`-` 和中文（须是合法 UTF-8）；不接受空格、引号、shell 元字符、控制字符、Windows 保留设备名，以及 `.` / `..` / `.git`。两个脚本的接受集完全一致。
+唯一要记住的是：`core.hooksPath` 存在 `.git/config` 里，**不随 clone 走**——把项目 clone 到别的机器后要重跑一次 `git config core.hooksPath .githooks`。项目名接受集以两个 init 脚本为准（两边完全一致），规则见 README 的「十分钟看到闸门拦一次」。
 
 ### 生成出来的东西
 
-**完整的目录树只有一份**：脚手架仓库 `README.md` 的「生成的目录结构」一节。这里只说它给了你什么（树不复制，复制出来的会漂）：
+**完整的目录树只有一份**：[`CONTRIBUTING.md` 的「生成出来的项目」](CONTRIBUTING.md#生成出来的项目)。这里只说它给了你什么（树不复制，复制出来的会漂）：
 
 > 下表和本文其它地方出现的 `docs/…`、`skills/…`、`tasks/…` 都是**生成出来的那个项目里**的路径，不是本脚手架仓库的路径（本仓库里它们在 `templates/` 下）。
 
@@ -72,7 +58,7 @@ git config core.hooksPath .githooks
 | `tasks/README.md` | 任务目录怎么建、怎么归档、闸门升级后的存量违规怎么治 |
 | `tasks/_template/` | prd、plan、journal、review、slice 五个模板 |
 | `scripts/check-gates.sh` `.awk` | 闸门检查器 |
-| `.githooks/` | `pre-commit` 提交时跑 `--staged`；`pre-merge-commit` 合并时同一份检查；`pre-push` 推送前补一次全量 |
+| `.githooks/` | `pre-commit` 提交时跑 `--staged --incremental`；`pre-merge-commit` 合并时跑 `--staged` 全量；`pre-push` 推送前补一次工作区全量（不读增量缓存） |
 | `src/` | 空目录，你的代码 |
 
 ## 一个任务走一遍
@@ -155,42 +141,28 @@ flowchart TD
 | journal 的每条提醒必须有去向 | `tasks/_archive/` 在全量自查里被跳过，走查也不读历史 journal；没有去向的经验等于没写。去向四选一，写法是条目里的一行 `去向: docs` / `去向: adr` / `去向: memory` / `去向: journal` |
 | 生成出来的项目能跟上脚手架演进 | `scaffold-update.sh` 逐文件三方合并：项目现状 × 生成时的旧模板 × 当前模板。保留本地改动，冲突写标记并留 `.ours/.base/.theirs` 快照 |
 
-## 已有项目怎么跟上新版本
+## 更新已生成的项目
 
-脚手架在演进，已生成的项目不用重新生成。在脚手架仓库根跑：
+脚手架在演进，已生成的项目不用重新生成：在脚手架仓库根跑 `bash scripts/scaffold-update.sh /path/to/my-project`（预览）或加 `--write`（写盘，不提交）。它逐文件三方合并，只碰 `templates/` 里出现过的路径，`src/` 与 `tasks/` 不动；机制 / 内容两类文件的差别、基线选择和冲突裁决详见 [`UPDATE.md`](UPDATE.md)。命令摘要与 `gate.conf` 的处理见 [`README.md` 的「更新已生成的项目」](README.md#更新已生成的项目)。
 
-```bash
-bash scripts/scaffold-update.sh /path/to/my-project            # 预览，不写盘
-bash scripts/scaffold-update.sh /path/to/my-project --write    # 写盘（脚本不提交）
-```
+## 边界
 
-它只碰 `templates/` 里出现过的路径，`src/`、`tasks/<任务>/`、`.git/` 一概不动。文件分两类（`templates/.scaffold-kinds`）：
-
-- **mechanism**（角色提示词、`skills/*`、闸门脚本、钩子、任务模板）：取模板版，本地改动备份到现场目录。这类文件本地改了，说明该往上反馈，不是该留一份分叉
-- **content**（`docs/commands.md`、`docs/pitfalls.md`、`AGENTS.md` 正文、`gate.conf` 等）：走三方合并；项目已有同名 `gate.conf` 时同步不会覆盖本地校准，没有时新增模板默认；反复冲突的用 `--keep-local` / `--union` 裁决一次，之后不再打扰
-
-基线从 `.scaffold-version` 记的提交来（生成时就写进项目，`init` 记下当时的脚手架提交）；老项目没有这个文件时，按内容在脚手架历史里比对，挑最像的版本并报一致率。同步带来新机制文件（如验证者角色、用户路径走查 skill）会自动新增；历史任务的 journal 没有 `walkthrough:` 键时按旧格式豁免，不会因新增走查检查变红，回填是可选的——但新任务模板带这个键，**不要删**。
-
-## 它不适用于
-
-- **一次性脚本、几十行的实验**：整套流程比活本身大。
-- **验证只能靠人眼、又建不出客观信号的项目**：流程的骨架是闸门，没有能变红的命令就没有闸门。视觉类项目可以进——截图像素基线也是客观信号。
-- **想完全无人值守跑**：两个检查点是人工闸门，设计上不接受「以后都自动」。
+完整适配清单（含英文文档、独立子 agent 前提等）在前面 [`README.md` 的「适合谁，不适合谁」](README.md#适合谁不适合谁)；这里只讲取舍的理由：流程的骨架是闸门，验证没有客观信号时机器没有可判的东西，流程只剩记录；两个人工检查点是设计的一部分，所以它不适合完全无人值守；一次性小活的仪式成本会超过活本身。视觉类项目不是例外——截图像素基线也是客观信号。
 
 也不必一次用全：只用 `tasks/` + 闸门也算用上了；角色分工和独立审查可以等任务真变大了加。
 
 ## 想试的话
 
-1. 生成一个项目，直接 `git add -A && git commit -m "init"` 提交空骨架（`git init` 和钩子脚本已经由生成器做完了）；
-2. 让 AI 读 `WORKFLOW.md` 的 Phase 2，把技术栈、`docs/commands.md`、`docs/architecture.md` 填出来——这一步**不写业务代码**；
-3. 找一个真需求走一遍 Phase 3，感受 T1 全程不打断、T2 那两次打断分别在审什么。
+按 [`README.md` 的「十分钟看到闸门拦一次」](README.md#十分钟看到闸门拦一次) 走一遍，感受 T1 不打断、T2 / T3 两次检查点在审什么；然后按 [`WORKFLOW.md`](WORKFLOW.md) 的 Phase 2 让 Agent 填技术栈和规范，找一个真需求走一遍 Phase 3。
 
 ## 进一步阅读
 
 | 想知道什么 | 看哪里 |
 |---|---|
-| 完整工作流程（Phase 1–4，每步的具体操作） | `WORKFLOW.md` |
+| 完整工作流程（Phase 1–4，每步的具体操作） | [`WORKFLOW.md`](WORKFLOW.md) |
+| 生成出来的目录树（唯一一份） | [`CONTRIBUTING.md` 的「生成出来的项目」](CONTRIBUTING.md#生成出来的项目) |
+| 更新已生成的项目 | [`UPDATE.md`](UPDATE.md) |
 | 档位怎么定、检查点在哪、独立审查谁做 | `docs/agents/任务分级.md`（生成后） |
-| 闸门检查器覆盖了什么 | `scripts/check-gates.sh` 文件头 |
+| 闸门检查器覆盖了什么 | `scripts/check-gates.sh` 文件头（生成后） |
 | 任务目录的用法与归档 | `tasks/README.md`（生成后） |
-| 怎么改这个脚手架本身 | 仓库根的 `AGENTS.md` |
+| 怎么改这个脚手架本身 | [`CONTRIBUTING.md`](CONTRIBUTING.md) / [`AGENTS.md`](AGENTS.md) |

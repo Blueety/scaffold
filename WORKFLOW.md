@@ -4,7 +4,7 @@
 
 流程骨架是四段：**Phase 1 网页对话澄清 → Phase 2 终端搭建 → Phase 3 单任务执行 → Phase 4 循环**。每次只改一件事，每件事都有产物，产物落在仓库里而不是聊天记录里。
 
-四段的全景图在 `INTRO.md` 的「全景：四段流程」，下面按段展开。
+四段的全景图在 [`INTRO.md` 的「全景：四段流程」](INTRO.md#全景四段流程)，下面按段展开。
 
 ## 这套流程不适用于
 
@@ -141,9 +141,9 @@ cd my-project-name
 
 此时项目只有空壳目录和模板文件，还没有源代码。
 
-生成的骨架见**脚手架的** [`README.md` 的「生成的目录结构」](README.md#生成的目录结构)——那里是**唯一**一份目录树，由 `scripts/check-tree.ps1` 校验它与 `templates/` 的实际内容一致。
+生成的骨架见 [`CONTRIBUTING.md` 的「生成出来的项目」](CONTRIBUTING.md#生成出来的项目)——那里是**唯一**一份目录树，由 `scripts/check-tree.ps1` 校验它与 `templates/` 的实际内容一致。
 
-**完成这一步后**：`my-app/` 已生成，目录树与脚手架 `README.md` 的「生成的目录结构」一致；`.git` 已建好（**初始提交在 Step 2.4**，init 脚本只 `git init`，不提交）。
+**完成这一步后**：`my-app/` 已生成，目录树与 [`CONTRIBUTING.md` 的「生成出来的项目」](CONTRIBUTING.md#生成出来的项目)一致；`.git` 已建好（**初始提交在 Step 2.4**，init 脚本只 `git init`，不提交）。
 
 ### Step 2.2: 初始化技术栈
 
