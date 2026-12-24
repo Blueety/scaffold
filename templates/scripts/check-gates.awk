@@ -38,12 +38,12 @@ BEGIN {
     REVIEW_SECS[5] = "结论"
 
     # gate 头块：每类文件只认自己被查的那几个键。键名与值域都是封闭集合。
-    # review.md 没有任何机器字段，所以一个键都不认（写了就是违规）。
-    GATE_ALLOWED["plan"]    = " tier type "
+    # review.md 只有范围对账的新格式标记键（旧 review 没有这个键时按旧格式豁免）。
+    GATE_ALLOWED["plan"]    = " tier type target_delivery target_verification confidence rev "
     GATE_ALLOWED["prd"]     = " tier "
-    GATE_ALLOWED["slice"]   = " tier type status commit "
-    GATE_ALLOWED["journal"] = " status commit rejections walkthrough "
-    GATE_ALLOWED["review"]  = " "
+    GATE_ALLOWED["slice"]   = " tier type status commit delivery verification "
+    GATE_ALLOWED["journal"] = " status commit rejections walkthrough delivery verification blocked_reason "
+    GATE_ALLOWED["review"]  = " scope_reconciled "
 
     # 断链检查只认这些扩展名。见 emit_link 里的说明。
     _n = split("md sh awk bash ps1 cmd py pyi js mjs cjs ts tsx jsx json jsonc yaml yml toml ini cfg conf css scss sass less html htm vue svelte astro go rs java kt kts c h cc cpp hpp cs fs rb php pl lua sql txt csv tsv lock xml svg png jpg ico", _e, " ")
@@ -53,6 +53,13 @@ BEGIN {
     TRAIL_PUNCT[1] = "，"; TRAIL_PUNCT[2] = "。"; TRAIL_PUNCT[3] = "；"
     TRAIL_PUNCT[4] = "、"; TRAIL_PUNCT[5] = "："; TRAIL_PUNCT[6] = "）"
     TRAIL_PUNCT[7] = ",";  TRAIL_PUNCT[8] = ";";  TRAIL_PUNCT[9] = ":"; TRAIL_PUNCT[10] = ")"
+
+    # 跨文件（同一任务目录：plan + journal + 切片）检查走独立入口，
+    # 在 BEGIN 里直接读文件并解析，不经过主输入循环。
+    if (kind == "task") {
+        task_check_begin()
+        exit
+    }
 }
 
 # ---------------------------------------------------------------- 读入
@@ -124,6 +131,7 @@ BEGIN {
 }
 
 END {
+    if (kind == "task") exit
     # 注释没闭合：正文从这里往后全被吞掉了，「缺 N 节」全是它的副作用。
     # 只报真因，然后停止这个文件的后续检查——否则真因淹没在十条假象里。
     if (incom) {
@@ -326,6 +334,12 @@ function gate_hint(kind, k) {
     if (k == "status") return (kind == "slice") ? "pending" : "DONE"
     if (k == "commit") return "3f9a1c2"
     if (k == "walkthrough") return "done"
+    if (k == "target_delivery" || k == "delivery") return "delivered"
+    if (k == "target_verification" || k == "verification") return "end_to_end"
+    if (k == "confidence") return "plausible"
+    if (k == "rev") return "1"
+    if (k == "scope_reconciled") return "yes"
+    if (k == "blocked_reason") return "needs_user"
     return "0"
 }
 
@@ -339,12 +353,22 @@ function gate_value_ok(kind, k, v) {
         return v == "feat" || v == "refactor" || v == "bug-repro" || v == "bug-norepro"
     }
     if (k == "status") {
-        if (kind == "slice") return v == "pending" || v == "in_progress" || v == "completed"
+        if (kind == "slice") return v == "pending" || v == "in_progress" || v == "completed" || v == "cancelled"
         return v == "DONE" || v == "DONE_WITH_CONCERNS" || v == "BLOCKED" || v == "NEEDS_CONTEXT"
     }
     if (k == "commit")     return v ~ /^[^ \t]+$/
     if (k == "rejections") return v ~ /^[0-9]+$/
     if (k == "walkthrough") return v == "done" || v == "na" || v == "failed"
+    if (k == "delivery" || k == "target_delivery")
+        return v == "undelivered" || v == "partial" || v == "delivered"
+    if (k == "verification" || k == "target_verification")
+        return v == "unchecked" || v == "isolated" || v == "end_to_end"
+    if (k == "confidence")
+        return v == "speculative" || v == "plausible" || v == "validated" || v == "verified"
+    if (k == "rev") return v ~ /^[1-9][0-9]*$/
+    if (k == "scope_reconciled") return v == "yes"
+    if (k == "blocked_reason")
+        return v == "waiting_on" || v == "needs_user" || v == "cannot_complete"
     return 0
 }
 
@@ -367,8 +391,8 @@ function gate_check(kind,   i, l, k, v, p, allowed, keys) {
     gsub(/^ +| +$/, "", keys)
     for (i = 1; i <= GATE_N; i++) {
         l = GL[i]
-        if (l ~ /^[a-z]+:$/) { k = substr(l, 1, length(l) - 1); v = "" }
-        else if (l ~ /^[a-z]+: /) {
+        if (l ~ /^[a-z_]+:$/) { k = substr(l, 1, length(l) - 1); v = "" }
+        else if (l ~ /^[a-z_]+: /) {
             p = index(l, ": ")
             k = substr(l, 1, p - 1)
             v = substr(l, p + 2)
@@ -504,6 +528,258 @@ function field_filled(lbl,   s, n, j, l, body) {
         body = body l
     }
     return (body != "")
+}
+
+# 去掉首尾空白与反引号后的真实值：尖括号占位符（`<...>`）、常见占位词、空串都不算。
+# 只用于新增字段与节内容判定——旧的 field_filled 语义不变，避免影响存量检查。
+function real_value(s,   t) {
+    t = s
+    gsub(/^[ \t]+|[ \t]+$/, "", t)
+    gsub(/`/, "", t)
+    if (t == "") return 0
+    if (substr(t, 1, 1) == "<" && substr(t, length(t), 1) == ">") return 0
+    if (is_placeholder(t)) return 0
+    return 1
+}
+function field_inline_value(lbl,   i, v) {
+    for (i = 1; i <= NL; i++) {
+        if (L[i] !~ field_line_pat(lbl)) continue
+        v = field_value_of(L[i])
+        return v
+    }
+    return ""
+}
+function field_real(lbl) {
+    return real_value(field_inline_value(lbl))
+}
+# 节里有没有非占位内容（列表符剥掉后「无」不算）。
+function section_has_real(want,   t, n, i, l, g, A) {
+    t = section_text(want)
+    n = split(t, A, "\n")
+    for (i = 1; i <= n; i++) {
+        l = A[i]
+        sub(/^[ \t]*[-*+][ \t]*/, "", l)
+        sub(/^[ \t]*(([0-9]+[.)])|([0-9]+、)|（[0-9]+）|\([0-9]+\))[ \t]*/, "", l)
+        g = l
+        gsub(/[ \t`]/, "", g)
+        if (g == "") continue
+        if (is_placeholder(g)) continue
+        if (g == "无" || g == "无。" || g == "N/A" || tolower(g) == "none") continue
+        if (substr(g, 1, 1) == "<" && substr(g, length(g), 1) == ">") continue
+        return 1
+    }
+    return 0
+}
+# 节里有没有除字段标签 / 占位符 / 空行以外的真实内容。
+# 与 section_has_real 的区别：字段行 `- **标签**: 值` 只看冒号后的值；
+# 模板里空着的字段标签 + 下一行 <...> 占位符不算内容。
+function section_has_content(want,   t, n, i, l, v, A) {
+    if (!has_section(want)) return 0
+    t = section_text(want)
+    n = split(t, A, "\n")
+    for (i = 1; i <= n; i++) {
+        l = A[i]
+        gsub(/\r/, "", l)
+        sub(/^[ \t]+/, "", l)
+        sub(/[ \t]+$/, "", l)
+        if (l == "") continue
+        sub(/^[-*+][ \t]+/, "", l)
+        if (l ~ /^\*\*[^*]+\*\*:/) {
+            v = l
+            sub(/^\*\*[^*]+\*\*:/, "", v)
+            gsub(/^[ \t]+/, "", v)
+            if (real_value(v)) return 1
+            continue
+        }
+        if (real_value(l)) return 1
+    }
+    return 0
+}
+
+# speculative 的「用户明确接受风险」必须是 `## 确认` 里的固定声明行：
+#   - 风险接受: <批准人> / <YYYY-MM-DD>
+# 说明文字 / 模板确认清单里出现「接受风险」不算；必须有批准人和日期。
+function risk_accepted(   sec, n, i, l, rest, p, who, date, A) {
+    if (!has_section("确认")) return 0
+    sec = section_text("确认")
+    n = split(sec, A, "\n")
+    for (i = 1; i <= n; i++) {
+        l = A[i]
+        gsub(/\r/, "", l)
+        gsub(/^[ \t]+|[ \t]+$/, "", l)
+        sub(/^[-*+][ \t]+/, "", l)
+        gsub(/^[ \t]+|[ \t]+$/, "", l)
+        if (substr(l, 1, length("风险接受:")) != "风险接受:") continue
+        rest = substr(l, length("风险接受:") + 1)
+        gsub(/^[ \t]+|[ \t]+$/, "", rest)
+        p = index(rest, "/")
+        if (p == 0) continue
+        who = substr(rest, 1, p - 1)
+        date = substr(rest, p + 1)
+        gsub(/^[ \t]+|[ \t]+$/, "", who)
+        gsub(/^[ \t]+|[ \t]+$/, "", date)
+        if (!real_value(who)) continue
+        if (date !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) continue
+        return 1
+    }
+    return 0
+}
+function plan_new_format() {
+    return ("target_delivery" in GATE_PRESENT) || ("target_verification" in GATE_PRESENT) || ("confidence" in GATE_PRESENT) || ("rev" in GATE_PRESENT)
+}
+function slice_new_format() {
+    return ("delivery" in GATE_PRESENT) || ("verification" in GATE_PRESENT)
+}
+function journal_new_format() {
+    return ("delivery" in GATE_PRESENT) || ("verification" in GATE_PRESENT) || ("blocked_reason" in GATE_PRESENT)
+}
+
+# 表格单元格：去首尾空白、反引号，去掉行尾标点。
+function cell_trim(s) {
+    gsub(/^[ \t]+|[ \t]+$/, "", s)
+    gsub(/`/, "", s)
+    return s
+}
+
+# 验收-证据映射表：解析行，MAP_ROWS 数据行数、MAP_WU 类型为「无」的行数。
+# check=1 时逐行校验并报错（T2 / T3 新格式 plan）。
+function mapping_scan(check,   sec, n, i, l, cells, nf, c1, c2, c3, row, A) {
+    MAP_ROWS = 0; MAP_WU = 0
+    if (!has_section("验收-证据映射表")) {
+        if (check) V("T2 / T3 缺「## 验收-证据映射表」一节（验收条目 | 证据方式 | 类型）")
+        return
+    }
+    sec = section_text("验收-证据映射表")
+    n = split(sec, A, "\n")
+    row = 0
+    for (i = 1; i <= n; i++) {
+        l = A[i]
+        if (l !~ /^[ \t]*\|/) continue
+        row++
+        if (row <= 2) continue
+        nf = split(l, cells, "|")
+        c1 = cell_trim(nf >= 3 ? cells[2] : "")
+        c2 = cell_trim(nf >= 4 ? cells[3] : "")
+        c3 = cell_trim(nf >= 5 ? cells[4] : "")
+        MAP_ROWS++
+        if (!real_value(c1)) {
+            if (check) V("「## 验收-证据映射表」第 " (MAP_ROWS) " 行「验收条目」为空")
+        }
+        if (c2 == "") {
+            if (check) V("「## 验收-证据映射表」第 " (MAP_ROWS) " 行「证据方式」为空")
+        } else if (c3 == "无") {
+            if (!real_value(c2) || c2 == "无" || c2 == "没有" || c2 == "暂无" || c2 == "无理由" || c2 == "无证据" || tolower(c2) == "n/a" || tolower(c2) == "none" || tolower(c2) == "todo") {
+                if (check) V("「## 验收-证据映射表」第 " (MAP_ROWS) " 行类型为「无」，证据方式必须写理由，不能只写 `" c2 "`")
+            }
+        } else if (!real_value(c2)) {
+            if (check) V("「## 验收-证据映射表」第 " (MAP_ROWS) " 行「证据方式」为空")
+        }
+        if (c3 != "命令" && c3 != "走查" && c3 != "人工确认" && c3 != "无") {
+            if (check) V("「## 验收-证据映射表」第 " (MAP_ROWS) " 行类型必须是 命令 / 走查 / 人工确认 / 无，当前 `" c3 "`")
+        }
+        if (c3 == "无") MAP_WU++
+    }
+    if (check && MAP_ROWS == 0) V("「## 验收-证据映射表」没有数据行（T2 / T3 必填）")
+}
+
+# 路径归一化：统一分隔符、去 `./` 前缀、折叠重复 `/` 与 `/./`。
+# 比较（切片重叠）前统一走这里；不解析 `..`（那会改变目录语义）。
+function norm_path(p) {
+    gsub(/\\/, "/", p)
+    while (substr(p, 1, 2) == "./") p = substr(p, 3)
+    while (index(p, "//") > 0) gsub(/\/\/+/, "/", p)
+    while (index(p, "/./") > 0) gsub(/\/\.\//, "/", p)
+    return p
+}
+
+# 文件范围里只拦真正的 glob：
+#   - `*` / `?` 任意位置；
+#   - 花括号展开（`{a,b}` / `{1..3}`，括号内有逗号或 `..`）；
+#   - 方括号字符类只在有范围连字符（`[a-z]`）、否定（`[!a]` / `[^a]`）
+#     或 POSIX 类（`[[:alpha:]]`）时算 glob。
+# `[id]` / `[...slug]` / `[[...slug]]` 这类 Next.js / Astro 动态段按普通路径字符处理。
+function is_glob_path(t,   i, n, rest, p, q, cls, inside) {
+    if (index(t, "*") > 0 || index(t, "?") > 0) return 1
+    if (index(t, "{") > 0 && index(t, "}") > 0) {
+        rest = t
+        while ((p = index(rest, "{")) > 0) {
+            rest = substr(rest, p + 1)
+            q = index(rest, "}")
+            if (q == 0) break
+            inside = substr(rest, 1, q - 1)
+            if (index(inside, ",") > 0 || index(inside, "..") > 0) return 1
+            rest = substr(rest, q + 1)
+        }
+    }
+    i = 1; n = length(t)
+    while (i <= n) {
+        if (substr(t, i, 1) != "[") { i++; continue }
+        rest = substr(t, i + 1)
+        p = index(rest, "]")
+        if (p == 0) break
+        cls = substr(rest, 1, p - 1)
+        if (substr(cls, 1, 1) == "!" || substr(cls, 1, 1) == "^") return 1
+        if (index(cls, "[:") > 0 || index(cls, ":]") > 0) return 1
+        if (cls ~ /[A-Za-z0-9]-[A-Za-z0-9]/) return 1
+        i += p + 1
+    }
+    return 0
+}
+
+# 切片「文件范围」解析：RP_PATH[] / RP_SHARED[]，返回路径条数。
+# 每行一个路径；`shared:` 前缀标记允许重叠；去掉代码围栏/反引号/行尾 # 注释。
+function slice_ranges(   n, i, l, p, sh, A, arr) {
+    split("", RP_PATH); split("", RP_SHARED)
+    n = field_block("文件范围")
+    RP_N = 0
+    for (i = 2; i <= n; i++) {
+        l = B[i]
+        sub(/<!--.*-->/, "", l)
+        sub(/^[ \t]*[-*+][ \t]+/, "", l)
+        sub(/[ \t]+#.*$/, "", l)
+        gsub(/`/, "", l)
+        gsub(/\\/, "/", l)
+        gsub(/^[ \t]+|[ \t]+$/, "", l)
+        if (l == "") continue
+        if (substr(l, 1, 1) == "<" && substr(l, length(l), 1) == ">") continue
+        if (is_placeholder(l)) continue
+        sh = 0
+        if (index(l, "shared:") == 1) {
+            sh = 1
+            l = substr(l, 8)
+            gsub(/^[ \t]+/, "", l)
+        }
+        if (l == "") continue
+        l = norm_path(l)
+        sub(/\/+$/, "/", l)
+        RP_N++
+        RP_PATH[RP_N] = l
+        RP_SHARED[RP_N] = sh
+    }
+    return RP_N
+}
+function paths_overlap(p, q,   pn, qn, pd, qd) {
+    p = norm_path(p); q = norm_path(q)
+    pd = (substr(p, length(p), 1) == "/")
+    qd = (substr(q, length(q), 1) == "/")
+    pn = p; sub(/\/+$/, "", pn)
+    qn = q; sub(/\/+$/, "", qn)
+    if (pn == qn) return 1
+    if (pd && index(q, pn "/") == 1) return 1
+    if (qd && index(p, qn "/") == 1) return 1
+    return 0
+}
+# 给 system() 拼单引号安全串
+function shq(s,   t, out, i, c, n) {
+    out = ""
+    n = length(s)
+    t = ""
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "'") { out = out t "'\\''"; t = "" }
+        else t = t c
+    }
+    return "'" out t "'"
 }
 
 # 表格数据行数（跳过表头与分隔行）。skip = 跳过前几个单元格再判断：
@@ -709,7 +985,7 @@ function related_has_path(   i, n, out) {
     return 0
 }
 
-function plan_check(   tier, type, n, filled, hy, t) {
+function plan_check(   tier, type, n, filled, hy, t, step1) {
     # 档位与类型只从 gate 头块读（gate_check 已经验过值域）。
     gate_check("plan")
     if (!has_section("任务概要")) { V("缺「## 任务概要」一节"); return }
@@ -773,6 +1049,48 @@ function plan_check(   tier, type, n, filled, hy, t) {
     # 任务分级.md：bug 不可复现强制 T3
     if (type == "bug-norepro" && tier !~ /^T3$/)
         V("类型 bug-norepro 必须声明 T3（现在写的是 '" tier "')")
+
+    # ---- 新增字段（旧 plan 没有新键时整体豁免） ----
+    if (!plan_new_format()) return
+    if (gate_value("rev") == "")
+        V("plan 头块 `rev:` 未填（初始写 1，每次修订 +1）")
+    else if (gate_value("rev") + 0 > 1 && !section_has_real("修订记录"))
+        V("rev 是 " gate_value("rev") "（> 1），但「## 修订记录」为空 —— 每次修订在「## 修订记录」加一行：改什么 / 为什么 / 谁批准")
+
+    if (tier != "T2" && tier != "T3") return
+    if (gate_value("target_delivery") == "")
+        V("T2 / T3 plan 头块 `target_delivery:` 未填（undelivered / partial / delivered）")
+    if (gate_value("target_verification") == "")
+        V("T2 / T3 plan 头块 `target_verification:` 未填（unchecked / isolated / end_to_end）")
+    if (gate_value("confidence") == "")
+        V("T2 / T3 plan 头块 `confidence:` 未填（speculative / plausible / validated / verified）")
+    if ((gate_value("confidence") == "speculative" || gate_value("confidence") == "plausible") && !field_real("最弱假设"))
+        V("confidence=" gate_value("confidence") " 时「最弱假设」必填：哪一步是猜的、猜错代价")
+    if ((gate_value("confidence") == "validated" || gate_value("confidence") == "verified") && !field_real("置信度证据"))
+        V("confidence=" gate_value("confidence") " 时「置信度证据」必填：实测记录 / 文档 / 仓库路径；附不出就降级")
+    if (gate_value("confidence") == "speculative") {
+        step1 = first_step_text()
+        if (!(tolower(step1) ~ /(调研|探针|research|probe|spike)/) && !risk_accepted())
+            V("confidence=speculative 时第一步必须是调研 / 探针，或在「## 确认」写固定行 `风险接受: <批准人> / <YYYY-MM-DD>`（说明文字不算），当前第一步：`" step1 "`")
+    }
+    mapping_scan(1)
+}
+
+# 「## 步骤」表第一行的「步骤」列（第 3 格，跳过 # 列）。
+function first_step_text(   sec, n, i, l, cells, nf, row, A) {
+    sec = section_text("步骤")
+    n = split(sec, A, "\n")
+    row = 0
+    for (i = 1; i <= n; i++) {
+        l = A[i]
+        if (l !~ /^[ \t]*\|/) continue
+        row++
+        if (row <= 2) continue
+        nf = split(l, cells, "|")
+        if (nf >= 4) return cell_trim(cells[3])
+        return ""
+    }
+    return ""
 }
 
 # ---------------------------------------------------------------- prd.md
@@ -925,7 +1243,99 @@ function check_walk_fields(wt,   t) {
     }
 }
 
-function journal_check(   i, missing, end_state, verify, changed, wt_present, wt) {
+# 正文固定行 `恢复条件: ...`（仅 BLOCKED / NEEDS_CONTEXT 查）。
+function has_recovery_line(   i, l, v) {
+    for (i = 1; i <= NL; i++) {
+        l = L[i]
+        if (l ~ /^[ \t]*恢复条件:/) {
+            v = l
+            sub(/^[ \t]*恢复条件:/, "", v)
+            if (real_value(v)) return 1
+        }
+    }
+    return 0
+}
+
+# 「## 下一步」每条要有 `分级: 必须/建议` 与 `去向: ...`。
+function check_next_steps(end_state,   txt, n, i, l, item, have, cnt, A, g) {
+    if (!has_section("下一步")) return
+    txt = section_text("下一步")
+    n = split(txt, A, "\n")
+    have = 0; cnt = 0; item = ""
+    for (i = 1; i <= n; i++) {
+        l = A[i]
+        gsub(/\r/, "", l)
+        if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(```|~~~)/) continue
+        if (is_bullet(l)) {
+            if (have) { check_next_item(item, end_state); cnt++ }
+            item = l; have = 1
+        } else if (have) {
+            item = item "\n" l
+        }
+    }
+    if (have) { check_next_item(item, end_state); cnt++ }
+    if (cnt == 0) {
+        g = txt
+        gsub(/[ \t\r\n`]/, "", g)
+        if (g != "" && g != "无" && g != "无。" && g != "N/A" && tolower(g) != "none")
+            V("「## 下一步」有内容但没有列表条目 —— 每条写 `分级:` 与 `去向:`，或写「无」")
+    }
+}
+
+function check_next_item(item, end_state,   n, i, l, t, lvl, dst, haslvl, hasdst, bare, first, path, A) {
+    first = item
+    sub(/\n.*/, "", first)
+    sub(/^[ \t]*/, "", first)
+    sub(/^([-*+]|([0-9]+)[.)]|([0-9]+、))[ \t]*/, "", first)
+    n = split(item, A, "\n")
+    lvl = ""; haslvl = 0; dst = ""; hasdst = 0
+    for (i = 1; i <= n; i++) {
+        l = A[i]
+        gsub(/\r/, "", l)
+        gsub(/^[ \t]+|[ \t]+$/, "", l)
+        if (l ~ /^分级:/) {
+            t = l
+            sub(/^分级:[ \t]*/, "", t)
+            if (t == "必须" || t == "建议") {
+                if (haslvl && lvl != t)
+                    V("「下一步」同一条目的分级冲突: " first)
+                haslvl = 1; lvl = t
+            } else {
+                V("「下一步」条目的分级写法不对: `" l "` —— 只认 `分级: 必须` / `分级: 建议`")
+            }
+        } else if (l ~ /^去向:/) {
+            t = l
+            sub(/^去向:[ \t]*/, "", t)
+            if (t ~ /^(docs|adr|memory|journal|tasks\/[^\/]+\/?)$/) {
+                if (hasdst && dst != t)
+                    V("「下一步」同一条目的去向冲突: " first)
+                hasdst = 1; dst = t
+            } else {
+                V("「下一步」条目的去向写法不对: `" l "` —— 写成 `去向: docs` / `去向: adr` / `去向: memory` / `去向: journal` / `去向: tasks/<日期>-<简述>/`")
+            }
+        }
+    }
+    bare = first
+    if (bare == "无" || bare == "无。" || bare == "N/A" || tolower(bare) == "none") return
+    if (!haslvl) V("「下一步」条目缺 `分级: 必须` / `分级: 建议`: " first)
+    if (!hasdst) V("「下一步」条目缺 `去向:` 行: " first)
+    if (end_state == "DONE" && haslvl && lvl == "必须" && hasdst) {
+        if (dst !~ /^tasks\//) {
+            V("DONE 时「下一步」的「必须」项去向必须是后续 task 目录（tasks/<日期>-<简述>/），当前 `" dst "` —— 须建后续任务，或把结束状态降为 DONE_WITH_CONCERNS")
+        } else {
+            path = dst
+            sub(/\/+$/, "", path)
+            if (path !~ /^tasks\/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[^\/]+$/) {
+                V("DONE 时「下一步」的「必须」项去向必须是后续 task 目录（tasks/<日期>-<简述>/，不能是模板或归档目录），当前 `" dst "` —— 须建后续任务，或把结束状态降为 DONE_WITH_CONCERNS")
+            } else if (path == owntask)
+                V("「下一步」必须项的去向不能是本任务目录: `" path "`")
+            else if (system("test -d " shq(path) " >/dev/null 2>&1") != 0)
+                V("「下一步」必须项指向的后续任务目录不存在: `" path "` —— 先建后续任务，或把结束状态降为 DONE_WITH_CONCERNS")
+        }
+    }
+}
+
+function journal_check(   i, missing, end_state, verify, changed, wt_present, wt, jnew, jd, jv, br, rv) {
     gate_check("journal")
     missing = 0
     for (i = 1; i <= 11; i++) {
@@ -960,6 +1370,47 @@ function journal_check(   i, missing, end_state, verify, changed, wt_present, wt
             V("用户路径走查未通过（walkthrough: failed）时结束状态不许写 DONE 或 DONE_WITH_CONCERNS —— 只许 BLOCKED / NEEDS_CONTEXT，或修复后重走")
     }
     if (end_state == "") return
+
+    # ---- 新增字段（旧 journal 没有 delivery / verification / blocked_reason 键时整体豁免） ----
+    jnew = journal_new_format()
+    if (jnew) {
+        jd = gate_value("delivery"); jv = gate_value("verification"); br = gate_value("blocked_reason")
+        owntask = fpath
+        sub(/\/journal\.md$/, "", owntask)
+        if (jd == "")
+            V("收尾了但头块 `delivery:` 未填（undelivered / partial / delivered）")
+        if (jv == "")
+            V("收尾了但头块 `verification:` 未填（unchecked / isolated / end_to_end）")
+        if (jd != "") {
+            if (end_state == "DONE" && jd != "delivered")
+                V("status: DONE 但 `delivery: " jd "` —— DONE 必须 delivery=delivered")
+            if ((end_state == "BLOCKED" || end_state == "NEEDS_CONTEXT") && jd == "delivered")
+                V("status: " end_state " 但 delivery=delivered —— BLOCKED / NEEDS_CONTEXT 时 delivery≠delivered")
+        }
+        if (jv != "") {
+            if (end_state == "DONE" && jv == "unchecked")
+                V("status: DONE 但 verification=unchecked —— DONE 必须 verification≠unchecked")
+            if (end_state == "DONE_WITH_CONCERNS" && !(jd == "partial" || jv == "isolated" || jv == "unchecked"))
+                V("status: DONE_WITH_CONCERNS 时须 delivery=partial 或 verification=isolated / unchecked")
+            if (gate_value("walkthrough") == "done" && jv != "end_to_end")
+                V("walkthrough: done 时 verification 必须为 end_to_end，当前 `" jv "`")
+        }
+        if (end_state == "BLOCKED" || end_state == "NEEDS_CONTEXT") {
+            if (br == "")
+                V("status: " end_state " 但头块 `blocked_reason:` 未填（waiting_on / needs_user / cannot_complete）")
+            if (!has_recovery_line())
+                V("status: " end_state " 但正文缺固定行 `恢复条件: ...`（写清等什么、谁能解）")
+        }
+        if (!field_real("计划收尾 rev")) {
+            V("「## 结束状态」的「计划收尾 rev」未填 —— 写 plan.md 收尾时的 rev 整数")
+        } else {
+            rv = field_value("计划收尾 rev")
+            gsub(/[ \t`]/, "", rv)
+            if (rv !~ /^[1-9][0-9]*$/)
+                V("「计划收尾 rev」必须是整数，当前 `" rv "`")
+        }
+        check_next_steps(end_state)
+    }
 
     # 「主要提交」与结束状态绑定：BLOCKED / NEEDS_CONTEXT 的任务可能一次提交都没有。
     if (end_state == "DONE" || end_state == "DONE_WITH_CONCERNS") {
@@ -1052,7 +1503,7 @@ function flush_note(item, item_line, have_item,   l, n, i, bare) {
 
 # 类型决定哪一节必填（同 plan.md 的「修 bug 时必填」）。类型、档位、状态与
 # 主要提交都在 gate 头块里；优先级没有头块键，只认 `- **优先级**: P0` 这一种写法。
-function slice_check(   type, tier, prio, st, n, t) {
+function slice_check(   type, tier, prio, st, n, t, i) {
     gate_check("slice")
     type = gate_value("type")
     if (type == "") { V("类型未声明（gate 头块的 `type:` 没填；正确写法 `type: slice`）"); return }
@@ -1096,6 +1547,37 @@ function slice_check(   type, tier, prio, st, n, t) {
         n = count_checkboxes(t, 0)
         if (n != 0) V("「## 确认」还有 " n " 项没勾")
     }
+
+    # ---- 新增字段（旧切片没有 delivery / verification 键时整体豁免） ----
+    if (st == "cancelled" && !field_real("取消原因"))
+        V("status: cancelled 但「取消原因」为空（写清为什么取消、范围怎么变化）")
+    if (!slice_new_format()) return
+    if (st == "completed") {
+        if (gate_value("delivery") == "")
+            V("status: completed 但头块 `delivery:` 未填（必须 delivered）")
+        else if (gate_value("delivery") != "delivered")
+            V("status: completed 但 `delivery: " gate_value("delivery") "` —— 完成的切片 delivery 必须是 delivered")
+        if (gate_value("verification") == "")
+            V("status: completed 但头块 `verification:` 未填（unchecked / isolated / end_to_end）")
+    }
+    n = slice_ranges()
+    if (n == 0) V("「文件范围」里没有可解析的路径（每行一个路径，不许 glob；目录以 / 结尾；`shared:` 前缀为例外）")
+    for (i = 1; i <= n; i++) {
+        t = RP_PATH[i]
+        if (is_glob_path(t))
+            V("文件范围 `" t "` 含 glob（* / ? / 花括号展开 / 带范围或否定的字符类）—— 每行一个具体路径，不许 glob；[id] 这类动态路由段按普通路径处理")
+        if (t !~ /\/$/ && system("test -d " shq(t) " >/dev/null 2>&1") == 0)
+            V("文件范围 `" t "` 是目录 —— 目录以 / 结尾（如 `" t "/`）")
+    }
+    if (field_real("worktree")) {
+        t = field_value("worktree"); gsub(/[` \t]/,"", t)
+        if (t !~ /^\.\.\//)
+            V("worktree 必须在仓库外同级目录 `../<项目名>-worktrees/<切片名>`，当前 `" t "`")
+        if (!field_real("分支"))
+            V("填了 worktree 但「分支」为空")
+    } else if (field_real("分支")) {
+        V("填了「分支」但 worktree 为空（T1 / 串行任务两者都留空或写「无」）")
+    }
 }
 
 # ---------------------------------------------------------------- review.md（裁决单）
@@ -1133,11 +1615,22 @@ function source_report_empty(   i, hl, t, started) {
     return 1
 }
 
-# 只有 T2 / T3 需要。模板里那几段说明文字如果被当成内容，一个没填的裁决单会通过。
+    # 只有 T2 / T3 需要。模板里那几段说明文字如果被当成内容，一个没填的裁决单会通过。
 function review_check(   i, undecided) {
     gate_check("review")
     for (i = 1; i <= 5; i++)
         if (!has_section(REVIEW_SECS[i])) V("缺「## " REVIEW_SECS[i] "」一节")
+
+    # 范围对账：新格式（头块有 scope_reconciled 键）必须填 yes 且节非空；
+    # 旧 review 没有这个键时按旧格式豁免（与 plan / slice / journal 的新键口径一致）。
+    if ("scope_reconciled" in GATE_PRESENT) {
+        if (gate_value("scope_reconciled") == "")
+            V("review.md 头块 `scope_reconciled:` 未填 —— 完成范围对账后写 `scope_reconciled: yes`")
+        if (!has_section("范围对账"))
+            V("缺「## 范围对账」一节（贴 `git diff --stat` 并逐项标计划内 / 计划外）")
+        else if (!section_has_content("范围对账"))
+            V("「## 范围对账」留空了 —— 贴 `git diff --stat` 并逐项标计划内 / 计划外（计划外须有理由）")
+    }
 
     # 这几项原先没查：整份裁决单只填「固定点」+ 一行处理表就能过，
     # 而文档写的是「是否存在且**填全**」。独立审查是 T2/T3 最贵的机制，
@@ -1435,4 +1928,287 @@ function adr_id(f,   b, id) {
     if (b !~ /^[0-9][0-9][0-9][0-9]-/) return ""
     id = substr(b, 1, 4)
     return id
+}
+
+# ---------------------------------------------------------------- 任务目录跨文件检查
+#
+# 单文件规则（plan / journal / slice 字段与节）在各自 check_* 里。
+# 这里只查必须同时看 plan + journal + 切片的规则：
+#   - plan 双轴目标 vs journal 双轴、plan 有「无」映射行 vs journal verification
+#   - journal 收尾 rev vs plan rev
+#   - journal delivered vs 任一切片 partial / undelivered
+#   - cancelled 切片：前置 cancelled 时下游不许 completed；delivered 须在下一步说明范围变化
+#   - 非 shared 切片文件范围重叠（静态 + 两个 in_progress 动态兜底）
+#   - 并行切片 worktree 的收尾清理记录
+#
+# 旧格式（plan / journal / slice 没有新键）按旧格式豁免；只对带新键的切片查范围。
+
+function rank_delivery(v) {
+    if (v == "undelivered") return 0
+    if (v == "partial") return 1
+    if (v == "delivered") return 2
+    return -1
+}
+function rank_verification(v) {
+    if (v == "unchecked") return 0
+    if (v == "isolated") return 1
+    if (v == "end_to_end") return 2
+    return -1
+}
+
+function tc_strip(line,   p, head, rest, q) {
+    while (1) {
+        if (T_INCOM) {
+            p = index(line, "-->")
+            if (p == 0) { line = ""; break }
+            line = substr(line, p + 3); T_INCOM = 0
+        } else {
+            p = index(line, "<!--")
+            if (p == 0) break
+            head = substr(line, 1, p - 1)
+            rest = substr(line, p + 4)
+            q = index(rest, "-->")
+            if (q == 0) {
+                if (head ~ /^[ \t]*$/) { line = head; T_INCOM = 1 }
+                break
+            }
+            line = head substr(rest, q + 3)
+        }
+    }
+    gsub(/\t/, " ", line)
+    return line
+}
+
+function task_load(file,   line, n, in_hdr, key, val, p) {
+    NL = 0; split("", L)
+    split("", TH); split("", TP)
+    T_INCOM = 0; n = 0; in_hdr = 0
+    while ((getline line < file) > 0) {
+        sub(/\r$/, "", line)
+        n++
+        if (n == 1) {
+            if (line == "<!-- gate") { in_hdr = 1; continue }
+            L[++NL] = tc_strip(line)
+            continue
+        }
+        if (in_hdr) {
+            if (line == "-->") { in_hdr = 0; continue }
+            if (line ~ /^[a-z_]+:$/) {
+                key = substr(line, 1, length(line) - 1)
+                TH[key] = ""; TP[key] = 1
+            } else if (line ~ /^[a-z_]+: /) {
+                p = index(line, ": ")
+                key = substr(line, 1, p - 1)
+                val = substr(line, p + 2)
+                if (val ~ /^[ \t]*$/) val = ""
+                TH[key] = val; TP[key] = 1
+            }
+            continue
+        }
+        L[++NL] = tc_strip(line)
+    }
+    close(file)
+}
+
+function slice_token_prefix(t, tok,   rest) {
+    if (tok == "") return 0
+    if (index(t, tok) != 1) return 0
+    rest = substr(t, length(tok) + 1, 1)
+    if (rest == "") return 1
+    if (rest ~ /[A-Za-z0-9_-]/) return 0
+    return 1
+}
+
+# 「下一步」里对取消切片的说明：切片编号必须出现在行首（可带列表符与「切片 / slice」前缀），
+# 不能拿日期 / ADR 号里的数字子串凑数。
+function next_mentions_slice(txt, prefix, name,   n, i, l, A) {
+    n = split(txt, A, "\n")
+    for (i = 1; i <= n; i++) {
+        l = A[i]
+        gsub(/\r/, "", l)
+        sub(/^[ \t]*[-*+][ \t]+/, "", l)
+        sub(/^[ \t]+/, "", l)
+        gsub(/：/, ":", l)
+        sub(/^(切片|slice)[ \t:]+/, "", l)
+        if (slice_token_prefix(l, name)) return 1
+        if (slice_token_prefix(l, prefix)) return 1
+    }
+    return 0
+}
+
+function task_check_begin(   fi, file, base, i, j, n, nr, k, d, val, pref, num, below, anywt, has_cancel, ok, found, kw, msg, D, done_pair) {
+    P_HAS = 0; J_HAS = 0; S_N = 0; A_N = 0
+    P_NEW = 0; J_NEW = 0; P_WU = 0
+    fpath = (fpath == "" ? "." : fpath)
+    for (fi = 1; fi < ARGC; fi++) {
+        file = ARGV[fi]
+        if (file == "") continue
+        base = file; sub(/.*\//, "", base)
+        task_load(file)
+        if (base == "plan.md") {
+            P_HAS = 1; P_FILE = file
+            P_NEW = ("target_delivery" in TP) || ("target_verification" in TP) || ("confidence" in TP) || ("rev" in TP)
+            P_TIER = TH["tier"]
+            P_TD = TH["target_delivery"]
+            P_TV = TH["target_verification"]
+            P_REV = TH["rev"]
+            P_WU = 0
+            if (has_section("验收-证据映射表")) {
+                mapping_scan(0)
+                P_WU = MAP_WU
+            }
+        } else if (base == "journal.md") {
+            J_HAS = 1; J_FILE = file
+            J_NEW = ("delivery" in TP) || ("verification" in TP) || ("blocked_reason" in TP)
+            J_STATUS = TH["status"]
+            J_DEL = TH["delivery"]
+            J_VER = TH["verification"]
+            J_WT = TH["walkthrough"]
+            J_NEXT = section_text("下一步")
+            J_END_REASON = field_real("低于目标原因") ? 1 : 0
+            J_WORKCLEAN = field_real("worktree 清理") ? 1 : 0
+            J_REV = field_value("计划收尾 rev")
+            gsub(/[ \t`]/, "", J_REV)
+        } else if (base ~ /^[0-9][0-9]?[-_].*\.md$/) {
+            S_N++; i = S_N
+            S_FILE[i] = file
+            S_NAME[i] = base; sub(/\.md$/, "", S_NAME[i])
+            S_NEW[i] = (("delivery" in TP) || ("verification" in TP)) ? 1 : 0
+            S_STATUS[i] = TH["status"]
+            S_DEL[i] = TH["delivery"]
+            S_VER[i] = TH["verification"]
+            if (match(base, /^[0-9][0-9]?/)) {
+                S_PREFIX[i] = substr(base, 1, RLENGTH)
+                S_NUM[i] = S_PREFIX[i] + 0
+            } else {
+                S_PREFIX[i] = ""; S_NUM[i] = -1
+            }
+            # 「被谁挡」只解析约定的切片编号：1–2 位数字，逗号 / 顿号 / 空白分隔。
+            # 日期（2026-01-01）、ADR 号（ADR-0007）等不当作依赖。
+            val = field_value("被谁挡")
+            gsub(/`/, "", val)
+            gsub(/，/, ",", val)
+            gsub(/、/, ",", val)
+            gsub(/；/, ",", val)
+            gsub(/;/, ",", val)
+            S_DEPS[i] = ""
+            nr = split(val, D, /[ \t,]+/)
+            for (k = 1; k <= nr; k++) {
+                d = D[k]
+                if (d ~ /^[0-9][0-9]?$/) {
+                    num = d + 0
+                    S_DEPS[i] = S_DEPS[i] " " num " "
+                }
+            }
+            S_WORKTREE[i] = field_real("worktree") ? 1 : 0
+            if (S_NEW[i]) {
+                nr = slice_ranges()
+                for (k = 1; k <= nr; k++) {
+                    A_N++
+                    A_OWNER[A_N] = i
+                    A_PATH[A_N] = RP_PATH[k]
+                    A_SHARED[A_N] = RP_SHARED[k]
+                }
+            }
+        }
+    }
+
+    # plan 双轴目标 vs journal 双轴
+    if (P_HAS && J_HAS && P_NEW && J_NEW && (P_TIER == "T2" || P_TIER == "T3") && J_STATUS != "") {
+        below = 0
+        if (P_TD != "" && J_DEL != "" && rank_delivery(J_DEL) < rank_delivery(P_TD)) below = 1
+        if (P_TV != "" && J_VER != "" && rank_verification(J_VER) < rank_verification(P_TV)) below = 1
+        if (below) {
+            fpath = J_FILE
+            if (J_STATUS == "DONE")
+                V("journal 双轴低于 plan 目标（target_delivery=" P_TD " / target_verification=" P_TV "）—— 已完成时只能写 DONE_WITH_CONCERNS")
+            if ((J_STATUS == "DONE" || J_STATUS == "DONE_WITH_CONCERNS") && !J_END_REASON)
+                V("journal 双轴低于 plan 目标时须在「## 结束状态」写「低于目标原因」")
+        }
+    }
+
+    # 计划收尾 rev 对账：有 rev 字段就查，不分档位（旧格式没有 rev / 计划收尾 rev 时豁免）。
+    if (P_HAS && J_HAS && P_REV != "" && J_REV != "") {
+        if (P_REV ~ /^[1-9][0-9]*$/ && J_REV ~ /^[1-9][0-9]*$/ && (P_REV + 0) != (J_REV + 0)) {
+            fpath = J_FILE
+            V("「计划收尾 rev」= " J_REV " 与 plan 头块 `rev: " P_REV "` 不一致")
+        }
+    }
+
+    # 映射表有「无」行 ⇒ journal verification 不许 end_to_end
+    if (P_HAS && P_NEW && J_HAS && J_NEW && P_WU > 0 && J_VER == "end_to_end") {
+        fpath = J_FILE
+        V("plan 的「验收-证据映射表」有「无」类型行，journal 的 verification 不许写 end_to_end")
+    }
+
+    # journal delivered vs 切片 partial / undelivered
+    if (J_HAS && J_NEW && J_DEL == "delivered") {
+        for (i = 1; i <= S_N; i++) {
+            if (S_DEL[i] == "partial" || S_DEL[i] == "undelivered") {
+                fpath = J_FILE
+                V("journal delivery=delivered 但切片 " S_NAME[i] " 的 delivery=" S_DEL[i] " —— 任一切片 partial / undelivered 时 journal 不得 delivered")
+            }
+        }
+    }
+
+    # 并行切片 worktree：有切片填了 worktree，收尾必须记清理结果
+    if (J_HAS && J_NEW && J_STATUS != "" && !J_WORKCLEAN) {
+        anywt = 0
+        for (i = 1; i <= S_N; i++) if (S_WORKTREE[i]) anywt = 1
+        if (anywt) {
+            fpath = J_FILE
+            V("切片填了 worktree，收尾须在「## 结束状态」写「worktree 清理」结果（`git worktree list` 只剩主目录）")
+        }
+    }
+
+    # cancelled 切片：journal delivered 须在下一步说明范围变化，否则降 DONE_WITH_CONCERNS
+    has_cancel = 0
+    for (i = 1; i <= S_N; i++) if (S_STATUS[i] == "cancelled") has_cancel = 1
+    if (has_cancel && J_HAS && J_NEW && J_DEL == "delivered") {
+        if (J_STATUS == "DONE") {
+            ok = 1
+            kw = (index(J_NEXT, "取消") > 0 || index(J_NEXT, "cancelled") > 0 || index(J_NEXT, "范围") > 0) ? 1 : 0
+            for (i = 1; i <= S_N; i++) {
+                if (S_STATUS[i] != "cancelled") continue
+                found = next_mentions_slice(J_NEXT, S_PREFIX[i], S_NAME[i])
+                if (!(found && kw)) ok = 0
+            }
+            if (!ok) {
+                fpath = J_FILE
+                V("有 cancelled 切片时，journal delivery=delivered 须在「## 下一步」写明取消的切片与范围变化；否则把结束状态降为 DONE_WITH_CONCERNS")
+            }
+        }
+    }
+
+    # 前置切片 cancelled ⇒ 下游不许 completed
+    for (i = 1; i <= S_N; i++) {
+        if (S_STATUS[i] != "completed") continue
+        n = split(S_DEPS[i], D, " ")
+        for (k = 1; k <= n; k++) {
+            d = D[k]
+            if (d == "") continue
+            for (j = 1; j <= S_N; j++) {
+                if (j == i) continue
+                if (S_NUM[j] + 0 != d + 0) continue
+                if (S_STATUS[j] == "cancelled") {
+                    fpath = S_FILE[i]
+                    V("前置切片 " S_PREFIX[j] " 已 cancelled，本切片 " S_NAME[i] " 不能 completed（除非 plan 修订去依赖并递增 rev）")
+                }
+            }
+        }
+    }
+
+    # 切片文件范围重叠（非 shared，静态；两个 in_progress 时额外说明动态兜底）
+    for (i = 1; i <= A_N; i++) {
+        for (j = i + 1; j <= A_N; j++) {
+            if (A_OWNER[i] == A_OWNER[j]) continue
+            if (A_SHARED[i] || A_SHARED[j]) continue
+            if (!paths_overlap(A_PATH[i], A_PATH[j])) continue
+            fpath = S_FILE[A_OWNER[i]]
+            msg = "文件范围与切片 " S_NAME[A_OWNER[j]] " 重叠: `" A_PATH[i] "` ↔ `" A_PATH[j] "` —— 处理：重新切分 / 加依赖串行化 / 标 `shared:` 并说明"
+            if (S_STATUS[A_OWNER[i]] == "in_progress" && S_STATUS[A_OWNER[j]] == "in_progress")
+                msg = "动态兜底：两个 in_progress 切片范围重叠 —— " msg
+            V(msg)
+        }
+    }
 }

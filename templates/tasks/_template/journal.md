@@ -3,6 +3,9 @@ status:
 commit:
 rejections: 0
 walkthrough:
+delivery:
+verification:
+blocked_reason:
 -->
 
 # 执行日志
@@ -10,13 +13,22 @@ walkthrough:
 <!-- 机器字段只有这一个写法：文件第一行的 gate 头块，一行一键 `键: 值`（半角冒号 + 一个空格）。
      `status:` ∈ DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT；
      `commit:` = 一个「主要提交」的 SHA；`rejections:` = 被审查打回几次（十进制整数）；
-     `walkthrough:` ∈ done / na / failed（空 = 还没填）。
+     `walkthrough:` ∈ done / na / failed（空 = 还没填）；
+     `delivery:` ∈ undelivered / partial / delivered；
+     `verification:` ∈ unchecked / isolated / end_to_end；
+     `blocked_reason:` ∈ waiting_on / needs_user / cannot_complete（仅 status 为 BLOCKED / NEEDS_CONTEXT 时必填，
+       并在正文写一行 `恢复条件: ...`）。
      头块里留空 = 还没填；写歪了闸门会报违规并给出正确写法。
+     一致性：DONE ⇒ delivery=delivered 且 verification≠unchecked；
+     DONE_WITH_CONCERNS ⇒ delivery=partial 或 verification=isolated / unchecked；
+     BLOCKED / NEEDS_CONTEXT ⇒ delivery≠delivered；walkthrough: done ⇒ verification=end_to_end。
+     T2 / T3 收尾时与 plan.md 的 `target_delivery:` / `target_verification:` 对账，低于目标只能写
+     DONE_WITH_CONCERNS 并在「## 结束状态」写明原因。
      `walkthrough: failed` 时 `status` 不许写 DONE / DONE_WITH_CONCERNS，只许 BLOCKED / NEEDS_CONTEXT。
      `rejections:` 仍只数 `review.md`「逐条处理」条目数；走查打回单独记在下面的
      「走查打回次数」，不混进来。
-     不要删 `walkthrough:` 键——旧 journal 靠「没有这个键」被识别为旧格式并豁免；
-     删键等于把自己伪装成旧格式。 -->
+     不要删 `walkthrough:` / `delivery:` / `verification:` / `blocked_reason:` 键——旧 journal 靠
+     「没有这些新键」被识别为旧格式并整体豁免；删键等于把自己伪装成旧格式。 -->
 
 > 由 Agent 在任务结束时填写。新会话接手时先读这份日志，不用从头解释。
 > 只写会复用的内容，不写过程流水账。
@@ -107,7 +119,22 @@ walkthrough:
 
 ## 下一步
 
-<!-- 遗留项、已知风险、建议的后续任务；没有就写「无」 -->
+<!-- 遗留项、已知风险、建议的后续任务；没有就写「无」。
+     每条要有两行：`分级: 必须` / `分级: 建议` 与 `去向: <值>`：
+       - 补后续任务
+         分级: 必须
+         去向: tasks/<日期>-<简述>/
+       - 这条只对本次有效
+         分级: 建议
+         去向: journal
+
+     分级只有 必须 / 建议 两种。结束状态为 DONE 时，「必须」项的去向必须是已建的后续任务目录
+     （`tasks/<日期>-<简述>/`）；否则须先建后续任务，或把结束状态降为 DONE_WITH_CONCERNS。
+     去向整行精确匹配：docs / adr / memory / journal / tasks/<日期>-<简述>/（后跟目录名，可带尾斜杠）。
+     有 cancelled 切片且 delivery: delivered 时，须在这里写明取消的切片与范围变化；
+     写不清就把结束状态降为 DONE_WITH_CONCERNS。取消切片按行写、每行以切片编号开头
+     （如 `- 01-a 已取消，范围变化：只交付剩余切片`），日期 / ADR 号不算切片编号。
+     并行切片任务的 worktree 清理结果记在下面的「## 结束状态」的「worktree 清理」字段。 -->
 
 ## 雾区变化
 
@@ -140,5 +167,13 @@ walkthrough:
 
      - `DONE` —— 全部完成，验证通过（这时头块的 `commit:` 必须回填）
      - `DONE_WITH_CONCERNS` —— 完成了，但有已知问题（在上面「下一步」里列出来）
-     - `BLOCKED` —— 卡住了（写清卡在哪、需要什么才能继续；允许一次提交都没有）
-     - `NEEDS_CONTEXT` —— 缺信息（写清缺什么；允许一次提交都没有） -->
+     - `BLOCKED` —— 卡住了（头块 `blocked_reason:` 必须填，正文写一行 `恢复条件: ...`；允许一次提交都没有）
+     - `NEEDS_CONTEXT` —— 缺信息（头块 `blocked_reason:` 必须填，正文写一行 `恢复条件: ...`；允许一次提交都没有）
+
+     收尾时把 `plan.md` 的 `rev` 记在本节；T2 / T3 低于 plan 目标时在「低于目标原因」写明，
+     并行切片任务记下 worktree 清理结果（`git worktree list` 只剩主目录）。 -->
+
+- **计划收尾 rev**: <计划收尾时的 plan.md `rev` 整数>
+- **低于目标原因**: <无 / journal 双轴低于 plan 目标时的具体原因>
+- **worktree 清理**: <无并行切片 / `git worktree list` 只剩主目录>
+恢复条件:

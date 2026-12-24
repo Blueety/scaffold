@@ -54,19 +54,25 @@ type: bug-repro
 
 | 文件 | 认的键 | 值域 |
 |---|---|---|
-| `plan.md` | `tier`、`type` | `tier` ∈ T0–T3；`type` ∈ `feat` / `refactor` / `bug-repro` / `bug-norepro` |
+| `plan.md` | `tier`、`type`、`target_delivery`、`target_verification`、`confidence`、`rev` | `tier` ∈ T0–T3；`type` ∈ `feat` / `refactor` / `bug-repro` / `bug-norepro`；`target_delivery` ∈ `undelivered` / `partial` / `delivered`；`target_verification` ∈ `unchecked` / `isolated` / `end_to_end`（T2 / T3 批准时必填）；`confidence` ∈ `speculative` / `plausible` / `validated` / `verified`（T2 / T3 批准时必填）；`rev` = 正整数（初始 1） |
 | `prd.md` | `tier` | 同上（可选：档位在 Step 3.3 才定） |
-| `NN-*.md`（切片） | `type`、`tier`、`status`、`commit` | `type` ∈ `slice` / `decision`；`status` ∈ `pending` / `in_progress` / `completed`；`commit` = 一个 SHA |
-| `journal.md` | `status`、`commit`、`rejections`、`walkthrough` | `status` ∈ `DONE` / `DONE_WITH_CONCERNS` / `BLOCKED` / `NEEDS_CONTEXT`；`commit` = 一个 SHA；`rejections` = 十进制整数（仍只数 `review.md`「逐条处理」条目）；`walkthrough` ∈ `done` / `na` / `failed`（空 = 未填；新模板带此键，旧 journal 无键按旧格式豁免） |
+| `NN-*.md`（切片） | `type`、`tier`、`status`、`commit`、`delivery`、`verification` | `type` ∈ `slice` / `decision`；`status` ∈ `pending` / `in_progress` / `completed` / `cancelled`；`commit` = 一个 SHA；`delivery` ∈ `undelivered` / `partial` / `delivered`（completed 必须 delivered）；`verification` ∈ `unchecked` / `isolated` / `end_to_end`（completed 必须填） |
+| `journal.md` | `status`、`commit`、`rejections`、`walkthrough`、`delivery`、`verification`、`blocked_reason` | `status` ∈ `DONE` / `DONE_WITH_CONCERNS` / `BLOCKED` / `NEEDS_CONTEXT`；`commit` = 一个 SHA；`rejections` = 十进制整数（仍只数 `review.md`「逐条处理」条目）；`walkthrough` ∈ `done` / `na` / `failed`（空 = 未填）；`delivery` ∈ `undelivered` / `partial` / `delivered`；`verification` ∈ `unchecked` / `isolated` / `end_to_end`；`blocked_reason` ∈ `waiting_on` / `needs_user` / `cannot_complete`（仅 BLOCKED / NEEDS_CONTEXT 必填，正文写固定行 `恢复条件: ...`） |
+| `review.md` | `scope_reconciled` | `yes`（范围对账新格式标记；旧 review 没有这个键时按旧格式豁免；有键时必须填 `yes` 且「## 范围对账」非空） |
 
-规矩只有四条：
+规矩：
 
 - **写歪就是违规**：全角冒号、大小写变体（`t2` / `Done`）、多余文字（`tier: T2（可能升级）`）、不认识的键、同一个键写两遍——闸门都会报出来并给出正确写法。不再兼容旧的散文形态（`- **档位**:` 这种写法已经不再被读取）。
 - **`键:` 后面留空 = 还没填**：模板里就是这样留位的。没填不算违规，该字段是否必填由各自的检查决定（`plan.md` 的档位/类型必填；`prd.md` 的档位可选；`journal.md` 的状态没填 = 还没收尾——这时不查 `commit`、`## 验证结果`、`## 改动文件清单` 等收尾字段；但带 `walkthrough:` 键的新格式仍要求第 12 节存在，且 `walkthrough:` 已填 `done` / `na` / `failed` 时走查字段照常按值检查，提前填了 `walkthrough: done` 就会查字段，历史日志不必回填）。
 - **`walkthrough:` 键是新格式标记**：写 `done` / `na` / `failed`（空 = 未填）。旧 journal 没有这个键 → 按旧格式豁免：不要求第 12 节、不查走查字段。**不要删新模板的 `walkthrough:` 键**——删了就退化成旧格式豁免；只加键不写节会被拦。`failed` 时 `status` 不许写 `DONE` / `DONE_WITH_CONCERNS`，只许 `BLOCKED` / `NEEDS_CONTEXT`（或修好重走）。结论与值必须一致：`done` 的结论须精确为 `通过`，`failed` 须精确为 `未通过`。
+- **双轴状态（delivery × verification）**：新模板的 `delivery` / `verification` 键也是新格式标记；旧 journal / plan / 切片没有新键时按旧格式整体豁免，**不要删键伪装旧格式**。新模板带键留空 = 未填，收尾 / 批准时必填，闸门拦空值。一致性：`DONE` ⇒ delivered 且 verification≠unchecked；`DONE_WITH_CONCERNS` ⇒ partial 或 isolated / unchecked；`walkthrough: done` ⇒ verification=end_to_end；`BLOCKED` / `NEEDS_CONTEXT` ⇒ delivery≠delivered。T1 的新模板 journal 也要求双轴一致与「计划收尾 rev」（与 plan `rev` 对账），但不与 plan 目标对账；T2 / T3 的 plan `target_delivery` / `target_verification` 与 journal 收尾对账，低于目标只能 `DONE_WITH_CONCERNS` 并在「## 结束状态」写「低于目标原因」。
+- **初始置信度与 rev**：T2 / T3 plan 的 `confidence` 按最弱一步定级：speculative / plausible / validated / verified。speculative / plausible 必填「最弱假设」（哪步是猜的、猜错代价）；validated / verified 必填「置信度证据」引用行（实测记录 / 文档 / 仓库路径），附不出就降级；speculative 的第一步必须是调研 / 探针，或在确认里写固定行 `风险接受: <批准人> / <YYYY-MM-DD>`（批准人与日期都要填；说明文字不算）。journal 不填完成置信度。`rev`（所有新格式 plan，T1 起）初始 1，修订 +1 并在「## 修订记录」加一行（改什么 / 为什么 / 谁批准）；`rev > 1` 时修订记录必须非空；收尾在 journal「## 结束状态」记「计划收尾 rev」，与 plan 的 `rev` 一致（不分档位）。
+- **验收-证据映射表**：T2 / T3 plan 的「## 验收-证据映射表」逐行写 `| 验收条目 | 证据方式 | 类型 |`，类型只能是 命令 / 走查 / 人工确认 / 无；证据方式非空；「无」必须带理由；有「无」行时 journal 的 `verification` 不许 `end_to_end`。T1 不填。
+- **阻塞与取消**：`BLOCKED` / `NEEDS_CONTEXT` 时头块 `blocked_reason` 必填，正文固定行 `恢复条件: ...` 必填。切片 `status: cancelled` 时「取消原因」必填；前置切片 cancelled 时下游不许 `completed`（除非计划修订去依赖）；有 cancelled 切片且 journal `delivery: delivered` 时须在「下一步」说明取消切片与范围变化，否则降 `DONE_WITH_CONCERNS`。
+- **下一步分级与去向**：journal「## 下一步」每条要有 `分级: 必须` / `分级: 建议` 与 `去向:` 行；去向可为 `docs` / `adr` / `memory` / `journal` / `tasks/<日期>-<简述>/`。`DONE` 时「必须」项的去向必须是**已建**的后续任务目录，否则先建后续任务或把状态降为 `DONE_WITH_CONCERNS`。
 - **头块必须在第一行**：`<!-- gate` 前面不能有空行、标题或别的注释；没闭合（缺 `-->`）也是违规。
 
-`review.md` 没有机器字段，不需要头块。`status` 与 `commit` 的人类可读说明仍写在 journal 的 `## 结束状态` / `## 主要提交` 两节里，但闸门只读头块。
+`review.md` 只有一个范围对账新格式标记键 `scope_reconciled:`（`yes`）；旧 review 没有这个键时按旧格式豁免。`status` 与 `commit` 的人类可读说明仍写在 journal 的 `## 结束状态` / `## 主要提交` 两节里，但闸门只读头块。
 
 正文里的字段行（`- **目标**:` / `- **相关文件**:` / `- **优先级**:` 这些）只认 `-` + 空格 + `**标签**` + 半角冒号。全角冒号、`*` / `+` 列表符会被当成**没填**，闸门会额外指一行「这一行写法不对」——看到这条就直接改成半角。
 
@@ -106,6 +112,12 @@ tasks/2026-08-04-add-login/
 - **优先级 ≠ 可执行性。** P0 表示重要，依赖关系表示**现在能不能做**。一张 P0 的切片，如果前置还没完成，也要等。
 - **任务前沿**：所有前置都已完成的那些切片，才是现在能动的。下一个该做的就是它们里面优先级最高的那个。
 
+### 切片文件范围与并行 worktree
+
+- **文件范围写法**：每行一个路径，不许 glob；目录以 `/` 结尾；允许与其他切片重叠的锁文件 / barrel / 配置用 `shared:` 前缀（例 `shared: package-lock.json`），合并时串行处理并写明说明。只拦真正的 glob：`*` / `?`、`{a,b}` 花括号展开、带范围或否定的字符类（如 `[a-z]` / `[!0-9]`）；Next.js / Astro 的 `[id]`、`[...slug]` 这类方括号动态段按普通路径字符处理。同任务非 shared 范围重叠会被闸门拦下（重新切分 / 加依赖串行化 / 标 shared；比较前统一归一化 `./` 与分隔符）；两个 `in_progress` 切片重叠同样拦（同工作树有效；并行 worktree 靠静态检查 + 审查范围对账）。新模板切片（T1 起）都查文件范围；`completed` 时 delivery=delivered 且 verification 必填。
+- **并行切片（仅 T2 / T3）**：协调者派发前为每个并行切片建独立 Git worktree + 分支，固定放在仓库外同级目录 `../<项目名>-worktrees/<切片名>`（不建仓库内），切片正文填 `worktree` / `分支` 字段；T1 与串行任务留空或写「无」，主目录直接改。合并顺序由协调者定，逐个合并跑相关闸门，全部合并后跑全量闸门；完结或 cancelled 切片必须删 worktree + 分支，journal 收尾写清理结果（`git worktree list` 只剩主目录）。
+- **边界**：worktree 不是沙箱——端口、本地数据库、未入库文件（`.env` 等）不隔离；协调者派发时交代各切片端口与本地配置；依赖目录不共享时注意磁盘与安装成本。
+
 ### 提交粒度
 
 **一个任务目录对应一个主要提交。** 多切片任务里，多个切片可以合成同一个提交（一次 `git add -A` 后提交），把 SHA 回填到每个切片的「主要提交」，状态改成 `completed`。
@@ -130,7 +142,7 @@ tasks/2026-08-04-add-login/
 - 每个切片是**垂直**的（贯穿 schema / API / UI / 测试），不是一个横向的层
 - 切片**别落 T3**：规模轴到 `≥5 文件 / 跨会话`（见 `docs/agents/任务分级.md`）就是切太粗，再竖切一刀。垂直切片天然 4 文件左右，落在 T2 —— 别拿 T1 当上限，那和「必须垂直」直接打架
 - 每个切片做完都能独立演示或验证
-- 「被谁挡」只写真正卡住它的前置切片，没有就写「无」
+- **「被谁挡」**只写真正卡住它的前置切片编号（1–2 位数字，如 `01`、`01, 02`；日期 / ADR 号不算），没有就写「无」
 - 任何前置都做完的切片，就是下一个该做的
 
 ## 需求变了怎么办
@@ -157,6 +169,8 @@ tasks/2026-08-04-add-login/
 | `## 用户路径走查` | 第 12 节（新格式带 `walkthrough:` 键时必填）：执行者 / 步骤与结果 / 证据 / 卡点 / 不适用理由或等价替代 / 结论 / 走查打回次数；走不通打回，修复后重走完整路径并保留失败记录；T2 来源写进 `review.md`，T3 验证者报告放 `evidence/walkthrough/`；走查打回**不混入** `rejections` | **查形式**：新格式缺节、字段空、结论与值不一致（`done` = 通过 / `failed` = 未通过）、`failed` 配 `DONE` / `DONE_WITH_CONCERNS`、`走查打回次数` 非十进制整数；旧格式（无 `walkthrough:` 键）豁免；不判内容质量 |
 | `## 遇到的问题` | 每条带证据：提交 SHA / 闸门输出 / 「重跑了 N 次才过」的那条命令 | 不查（机器判不了「算不算证据」） |
 | `## 下次注意什么` | 每条必须有去向，四选一 | **查**：按**条目**判，条目里要有一行正好是 `去向: docs` / `去向: adr` / `去向: memory` / `去向: journal`；箭头写法、全角冒号都算没写 |
+| `## 下一步` | 每条有 `分级: 必须/建议` 与 `去向:`；`DONE` 时「必须」项去向是已建后续任务目录 | **查**（新格式）：分级与去向格式、`DONE` 时必须项指向存在的 `tasks/<目录>`；旧格式无新键豁免 |
+| `## 结束状态` | 收尾记「计划收尾 rev」、低于目标原因、worktree 清理结果；阻塞时正文写 `恢复条件: ...` | **查**：新格式收尾必填「计划收尾 rev」整数；BLOCKED / NEEDS_CONTEXT 查 `blocked_reason` 与 `恢复条件`；低于目标 / worktree 清理在跨文件检查中查 |
 | gate 头块的 `rejections` | N = `review.md`「逐条处理」的条目数（T1 写 0）。**只有一个定义**：不是「重跑了几次验证」，那个数写在 `## 遇到的问题` 里当证据；走查打回单独记在走查段的 `走查打回次数`，**不填这里** | 只验格式（十进制整数），不验内容 |
 
 去向只有四种，写法是**整行** `去向: <值>`（写在那个条目里，可以是它的下一行）。四种字面量是：

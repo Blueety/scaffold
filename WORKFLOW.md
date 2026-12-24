@@ -369,9 +369,13 @@ Agent 应该输出一个计划。检查：
 - [ ] 没有不必要的依赖
 - [ ] 包含了测试，且 `## 测试 Seam` 一节填了（要测的 seam、公开接口是什么、为什么选它）
 - [ ] 列出了验证命令
-- [ ] `## 用户路径走查` 一节填了：执行者（T1 自走 / T2 审查者 / T3 独立验证者）、用户入口、主要路径与预期、不适用理由或等价替代
+- [ ] `## 用户路径走查` 一节填了：执行者（T1 自走 / T2 审查者 / T3 独立验证者）、用户入口、主要路径与预期、不适用理由或等价替代；面向用户的 T2 / T3 切片任务指定最早端到端检查点切片与早期冒烟
 - [ ] 修 bug 时：`## 修 bug 时必填` 一节填了（回路命令、已实跑输出、3–5 个带预测的假设）
 - [ ] 引入项目尺度决定时（升级规则 4）：`docs/architecture.md` 的对应节已更新，需要的话写了 ADR
+- [ ] 新模板 plan：头块 `rev` 已填（初始 1）；`rev > 1` 时「修订记录」非空（T1 起）
+- [ ] T2 / T3：头块填了 `target_delivery` / `target_verification`、`confidence`（按最弱一步定级；speculative / plausible 写「最弱假设」；validated / verified 写「置信度证据」引用行）
+- [ ] T2 / T3：`## 验收-证据映射表` 已填（验收条目 | 证据方式 | 类型：命令 / 走查 / 人工确认 / 无；「无」带理由）
+- [ ] 切片任务：文件范围每行一个路径、不许 glob、目录以 `/` 结尾；允许重叠的标了 `shared:`；并行切片的 `worktree` / `分支` 字段已由协调者填
 
 没问题就说"存盘吧"——批准的是**计划**，不是"开工"。有问题就纠正。
 
@@ -403,6 +407,8 @@ Agent 应该输出一个计划。检查：
 
 **不要给它规划过程的对话，也不要解释「我当时为什么这么定」**——给了，它继承规划时的结论，`plan.md` 又变成摆设。计划没写清楚的地方是计划的缺陷：回到 3.4 补计划，不要靠嘴补。
 
+**协调者是主线程**：只有它有派发权，负责派发、合并顺序与 `journal.md` 落盘；被派发的子 agent（执行者 / 审查者 / 验证者 / research）不得再派发子 agent，需要协助时报告协调者。**T2 / T3 并行切片**派发前，协调者为每个并行切片建独立 Git worktree + 分支（仓库外同级目录 `../<项目名>-worktrees/<切片名>`），把该切片与其 worktree / 分支交给执行者；T1 与串行任务不建，主目录直接改。派发时交代各切片的端口与本地配置（worktree 不是沙箱：端口 / 本地数据库 / `.env` 等未入库文件不隔离；依赖目录不共享时注意磁盘与安装成本）。
+
 `plan.md` 里的档位已经批过，让执行者照它走、不要重新声明——重新声明就是第三次检查点。
 
 **子 agent 的「已完成」不是证据**（`skills/pre-review/SKILL.md` 的「声称完成前」）：至少重跑它列的第一条验证命令，再用 `git diff --stat` 对一遍 `plan.md` 的文件范围。复核不要也外包给子 agent——那只是把信任传递了一次。
@@ -429,6 +435,7 @@ harness 没有子 agent 能力时，退回到「你开一个新会话，把 3.5b
 
 完成后返回：改了哪些文件（git diff --stat）、跑了哪些命令及各自的输出、
 哪一步偏离了计划及原因、闸门 B 的三项自查结果。
+并行切片在自己的 worktree 与分支内实施（`../<项目名>-worktrees/<切片名>`）；T1 与串行任务在主目录直接改。
 ```
 
 ### Step 3.7: 验证
@@ -444,7 +451,7 @@ harness 没有子 agent 能力时，退回到「你开一个新会话，把 3.5b
 把原症状已经消失的证据贴出来，然后再跑测试和 lint。
 ```
 
-**按档位做真实用户路径走查**（`skills/user-walkthrough/SKILL.md`）：T0 豁免；T1 自己从真实入口走一遍（步骤 / 实际结果 / 证据 / 卡点 / 结论写进报告的 journal 草稿）；T2 由审查者走（见 3.8）；T3 或面向用户交付另派独立验证者（`docs/agents/验证者.md`）——全新上下文，只给产品入口、使用说明、`prd.md` 验收标准与测试账号，不给代码 / plan 实现细节 / diff / 会话历史，报告与证据放 `tasks/<任务>/evidence/walkthrough/`。走不通就打回，**测试全绿不能抵消**；修复后重走完整路径，失败记录保留。不适用要写明理由或 CLI / API 等价替代。
+**按档位做真实用户路径走查**（`skills/user-walkthrough/SKILL.md`）：T0 豁免；T1 自己从真实入口走一遍（步骤 / 实际结果 / 证据 / 卡点 / 结论写进报告的 journal 草稿）；T2 由审查者走（见 3.8）；T3 或面向用户交付另派独立验证者（`docs/agents/验证者.md`）——全新上下文，只给产品入口、使用说明、`prd.md` 验收标准与测试账号，不给代码 / plan 实现细节 / diff / 会话历史，报告与证据放 `tasks/<任务>/evidence/walkthrough/`。走不通就打回，**测试全绿不能抵消**；修复后重走完整路径，失败记录保留。不适用要写明理由或 CLI / API 等价替代。**面向用户的 T2 / T3 切片任务**：plan 指定的最早端到端检查点切片只做早期冒烟（主路径子集，证据留 `evidence/walkthrough/`）；收尾走查补未走过的分支，不重走未变路径，通过时 journal `verification: end_to_end`。
 
 ### Step 3.7b: 闸门 B — 清理
 
@@ -479,6 +486,8 @@ git diff --cached <固定点>
 ```
 
 **把这几样给一个全新的子 agent**，按 `skills/pre-review/SKILL.md` 的清单**给全**：`prd.md`、`plan.md`、上面那条 diff、`AGENTS.md`、`docs/architecture.md`、`docs/pitfalls.md`、`docs/commands.md`、`CONTEXT.md`、`docs/defect-baseline.md`（有内容时）、既有测试、以及改动文件清单（`git diff --cached --stat`）。少给一件，它就会把「我没看到」误报成「没问题」。
+
+**审查者的报告固定含「范围对账」一节**：贴 `git diff --cached <固定点> --stat`，逐项标「计划内 / 计划外」；计划外条目必须写出理由，写不出理由就打回。`review.md` 的新格式头块写 `scope_reconciled: yes` 且这一节不能空（旧格式无该键豁免）。审查时还会逐行核对验收-证据映射表、双轴目标、置信度与「下一步」分级（见 `skills/pre-review/SKILL.md` 的新增清单）。
 
 **不要给它主线程的会话历史，也不要解释「我为什么这么改」**——给了，它就继承了主线程的结论，那只是换个地方自我确认。
 
@@ -565,9 +574,10 @@ git commit -m "feat: 添加 XXX 功能"
 
 ```
 请把这次任务的执行日志保存到 tasks/<日期>-<简述>/journal.md。
-内容包括：目标、主要提交的 SHA、改了哪些文件、验证结果、用户路径走查、遇到的问题、下次注意什么、涉及的 ADR 编号、下一步、雾区变化、一致性走查、结束状态（12 节；新格式模板带 `walkthrough:` 键，闸门缺节、字段空、结论与值不一致或 failed 配 DONE / DONE_WITH_CONCERNS 都会红；旧 journal 无该键按旧格式豁免）。
+内容包括：目标、主要提交的 SHA、改了哪些文件、验证结果、用户路径走查、遇到的问题、下次注意什么、涉及的 ADR 编号、下一步、雾区变化、一致性走查、结束状态（12 节；新格式模板带 `walkthrough:` 以及 `delivery:` / `verification:` / `blocked_reason:` 键，闸门缺节、字段空、结论与值不一致、双轴与 status 不一致或 failed 配 DONE / DONE_WITH_CONCERNS 都会红；新模板从 T1 起就要 `delivery` / `verification` 双轴与「计划收尾 rev」，T2 / T3 再与 plan 目标对账、写「低于目标原因」；旧 journal 无新键按旧格式豁免）。
 
-主要提交的 SHA、结束状态、被打回次数、走查结果同时写进 `journal.md` 顶部的 gate 头块（`commit:` / `status:` / `rejections:` / `walkthrough:` ∈ done / na / failed，空 = 未填）——那是闸门唯一读的地方，`## 主要提交` / `## 结束状态` 两节留给人读。`rejections:` 仍只数 `review.md`「逐条处理」条目，走查打回单独记在走查段的「走查打回次数」。不要删 `walkthrough:` 键——删了会被当旧格式豁免。
+主要提交的 SHA、结束状态、被打回次数、走查结果、双轴状态写进 `journal.md` 顶部的 gate 头块（`status:` / `commit:` / `rejections:` / `walkthrough:` / `delivery:` / `verification:` / `blocked_reason:`）——那是闸门唯一读的地方，`## 主要提交` / `## 结束状态` 两节留给人读。`rejections:` 仍只数 `review.md`「逐条处理」条目，走查打回单独记在走查段的「走查打回次数」。不要删新键——删了会被当旧格式豁免。
+收尾还要：`## 下一步` 每条写 `分级: 必须/建议` 与 `去向:`（DONE 时「必须」项去向须是已建真实后续任务目录，不能是 `_template` / `_archive`）；`## 结束状态` 记「计划收尾 rev」（与 plan `rev` 对账，不分档位）、低于 plan 目标时写「低于目标原因」（T2 / T3）、并行切片在「worktree 清理」写清理结果；`BLOCKED` / `NEEDS_CONTEXT` 时头块填 `blocked_reason:` 并在正文写固定行 `恢复条件: ...`。
 ```
 
 日志写完，收尾删掉本任务的 `work/`（脚本、演练副本、应用器；默认在项目外，见 `AGENTS.md`）：
@@ -602,9 +612,10 @@ rm -rf -- "${TMPDIR:-/tmp}/<项目名>/<任务目录名>/work"
    修 bug 时：先过闸门 A（能变红的命令）
    引入项目尺度决定时：先做架构设计，更新 docs/architecture.md
 4. 派执行者子 agent（T1 / T2 / T3）→ 它读 plan.md 实施 → 跑检查（含 docs/commands.md）→ 过闸门 B（清理）→ 你复核它的报告
-5. 用户路径走查（T0 豁免）：T1 实现者自走 / T2 审查者走（起不了界面核对执行者证据并写明来源）/ T3 或面向用户交付派独立验证者（全新上下文，只给入口 + 使用说明 + 验收标准 + 测试账号）；走不通打回，修完重走，未通过不许 DONE
-6. 审 diff —— T1 自审；**T2 / T3 派独立子 agent 审，产出 `review.md`** → 你读裁决单
-7. commit → 记录经验（pitfalls / ADR）→ 写 journal.md（12 节，含用户路径走查；头块带 `walkthrough:`）
+   并行切片（仅 T2 / T3）：协调者按切片建独立 worktree + 分支（`../<项目名>-worktrees/<切片名>`），确定合并顺序；逐个合并跑相关闸门，全部合并后跑全量闸门；完结或 cancelled 切片删 worktree + 分支，journal 记清理结果
+5. 用户路径走查（T0 豁免）：T1 实现者自走 / T2 审查者走（起不了界面核对执行者证据并写明来源）/ T3 或面向用户交付派独立验证者（全新上下文，只给入口 + 使用说明 + 验收标准 + 测试账号）；走不通打回，修完重走，未通过不许 DONE；面向用户的 T2 / T3 切片按最早端到端检查点做早期冒烟、收尾补分支
+6. 审 diff —— T1 自审；**T2 / T3 派独立子 agent 审，产出 `review.md`** → 你读裁决单（含范围对账、映射表、双轴与置信度核对）
+7. commit → 记录经验（pitfalls / ADR）→ 写 journal.md（12 节，含用户路径走查；头块带 `walkthrough:` / `delivery:` / `verification:` / `blocked_reason:`；下一步写分级与去向；结束状态记计划收尾 rev 与 worktree 清理）
 8. 到了走查触发条件就做一次（T3 任务结束 / 每 10 个任务 / 你说「查一下」）：
    按 skills/self-audit/SKILL.md 逐条实跑活文档，产出不一致清单 → 结论写回 journal.md
    同一窗口再按 skills/repo-audit/SKILL.md 做一次全仓代码质量审计——两轮分开跑，报告默认只留在对话里
@@ -635,7 +646,15 @@ tasks/2026-08-04-add-login/
   03-ui.md          # 被谁挡: 02
 ```
 
-每个切片从 `tasks/_template/slice.md` 复制：类型 / 档位 / 状态 / 主要提交写在顶部的 gate 头块里，优先级 / 完成后可以看到什么 / 完成标准 / 文件范围 / 被谁挡写在正文里（写法见 `tasks/README.md` 的「机器字段：gate 头块」），`scripts/check-gates.sh` 会校验。
+每个切片从 `tasks/_template/slice.md` 复制：类型 / 档位 / 状态 / 主要提交 / 双轴（delivery / verification）写在顶部的 gate 头块里，优先级 / 完成后可以看到什么 / 完成标准 / 文件范围 / 被谁挡 / worktree / 分支 / 取消原因写在正文里（写法见 `tasks/README.md` 的「机器字段：gate 头块」与「切片文件范围与并行 worktree」），`scripts/check-gates.sh` 会校验。
+
+### 并行切片与 worktree（仅 T2 / T3）
+
+**切片文件范围**：每行一个路径，不许 glob，目录以 `/` 结尾；允许重叠的锁文件 / barrel / 配置用 `shared:` 前缀，合并时串行处理。同任务非 shared 范围重叠会被闸门拦下（重新切分 / 加依赖串行化 / 标 shared）；两个 `in_progress` 切片范围重叠同样拦（同一工作树；并行 worktree 靠静态检查 + 审查范围对账）。
+
+**并行流程**：协调者（主线程，唯一派发权）派发前为每个并行切片建独立 worktree + 分支，固定放在仓库外同级目录 `../<项目名>-worktrees/<切片名>`（不建仓库内）；执行者在各自 worktree 内实施，切片正文填 `worktree` / `分支`。T1 与串行任务不建 worktree，主目录直接改。合并顺序由协调者定：逐个合并回主分支，每合并一个跑相关闸门，全部合并后跑全量闸门；`shared:` 文件合并时串行处理，冲突由协调者裁决并记 journal。任务完结（合并完成或切片 cancelled）必须删 worktree 与对应分支，不留残留；journal 收尾记录清理结果（`git worktree list` 只剩主目录）。取消切片（`status: cancelled`）直接删其 worktree + 分支，主目录零痕迹；切片写「取消原因」，journal 的「下一步」写明取消切片与范围变化。
+
+**边界**：worktree 不是沙箱——端口、本地数据库、未入库文件（`.env` 等）不隔离；派发时协调者交代各切片端口与本地配置；依赖目录不共享时注意磁盘与安装成本。被派发的子 agent 不得再派发子 agent（派发深度上限）。
 
 拆分时守住三条：
 
@@ -692,7 +711,10 @@ tasks/2026-08-04-add-login/
 | 闸门 B 清理 | 3.7b | `grep [DEBUG-` 无残留；一次性产物按 `AGENTS.md` 的生效口径摆放 | **`check-gates.sh` 自动**（一次性产物那条靠约定：默认放项目外就没有可删的东西） |
 | 双轴不合并 | 3.8 | Standards 与 Spec 分别出结论，不跨轴排序 | **T2 / T3 由独立子 agent 出**，产出 `review.md`；T1 自己审 |
 | 审查者换人 | 3.8，T2 / T3 | 审查者是没参与实现的独立子 agent；派不出来就停在这一步阻塞，不许自审顶替。改动影响渲染时还要在裁决单里留截图或测量值 | 机器验不了（闸门只验 `review.md` 非空，验不了作者） |
-| 用户路径走查 | 3.7 / 3.8 | T0 豁免 / T1 实现者自走 / T2 审查者走（或降级核对执行者证据并写明来源）/ T3 或面向用户交付派独立验证者；从真实入口走主路径，走不通打回，测试全绿不能抵消；证据脱敏后进 `evidence/walkthrough/` | 审查者 / 验证者；`check-gates.sh` 只验 journal 走查形式（新格式 `walkthrough:` 与第 12 节；旧格式无键豁免；`failed` 不许 `DONE` / `DONE_WITH_CONCERNS`；结论与值一致） |
+| 用户路径走查 | 3.7 / 3.8 | T0 豁免 / T1 实现者自走 / T2 审查者走（或降级核对执行者证据并写明来源）/ T3 或面向用户交付派独立验证者；从真实入口走主路径，走不通打回，测试全绿不能抵消；证据脱敏后进 `evidence/walkthrough/`；面向用户的 T2 / T3 切片按最早端到端检查点早期冒烟、收尾补分支 | 审查者 / 验证者；`check-gates.sh` 只验 journal 走查形式（新格式 `walkthrough:` 与第 12 节；旧格式无键豁免；`failed` 不许 `DONE` / `DONE_WITH_CONCERNS`；结论与值一致；`done` ⇒ verification=end_to_end） |
+| 双轴 / 映射表 / 置信度 / rev | 3.4 批准 / 3.11 收尾 | T1 起：plan 写 `rev` + 修订记录；journal 写 `delivery` / `verification` 双轴与「计划收尾 rev」并与 plan `rev` 对账。T2 / T3 再加 `target_delivery` / `target_verification`、`confidence`（最弱假设 / 证据引用）、验收-证据映射表（类型：命令 / 走查 / 人工确认 / 无；「无」带理由）；journal 与目标对账，低于目标只能 `DONE_WITH_CONCERNS` | `check-gates.sh` 验字段非空、值域、映射表、rev>1 修订记录、跨文件 rev / 目标对账与「无」行约束；旧格式无新键豁免；置信度判断质量靠审查者 |
+| 下一步分级 / 阻塞 / 取消 | 3.11 收尾 | 「下一步」每条写 `分级: 必须/建议` 与 `去向:`；DONE 时「必须」去向为已建后续任务目录；BLOCKED / NEEDS_CONTEXT 填 `blocked_reason` 与正文 `恢复条件: ...`；切片 cancelled 写取消原因、下游不许 completed、journal delivered 须说明范围变化 | `check-gates.sh` 验格式、去向目录存在、阻塞字段、取消依赖与范围说明；旧格式无新键豁免 |
+| 切片范围重叠 / 并行 worktree | 切片拆分 / 3.5b | 文件范围每行一个路径、不许 glob、目录以 / 结尾；`shared:` 例外；非 shared 重叠拦下；T2 / T3 并行切片各自独立 worktree + 分支（仓库外同级目录），协调者定合并顺序并负责清理 | `check-gates.sh` 静态解析切片范围拦重叠（及两个 in_progress 动态兜底）；worktree 清理靠流程与 journal 记录（机器验不了实际隔离） |
 
 前四条的「人确认」：**T0 / T1 的档位是通知**（发完就做，不停）；**T2 / T3 上这四处合成一次批准**（Step 3.4 的计划审阅）——档位、架构、闸门 A、seam 合在一起看，不是四次打断。见 `docs/agents/任务分级.md` 的「人检查点与独立审查」。
 
@@ -742,6 +764,8 @@ scripts/check-gates.sh --debt                    # 列出 shortcut: 债务账本
 journal 还有一条走查形式检查（全量 / `--staged` 都查）：头块有 `walkthrough:` 键（新格式）时必须有 `## 用户路径走查` 第 12 节，按值检查必填字段（`done` / `na` / `failed`；`done` 结论须为「通过」，`failed` 须为「未通过」，`failed` 时 `status` 禁 `DONE` / `DONE_WITH_CONCERNS`，`走查打回次数` 为十进制整数）；没有这个键的旧 journal 按旧格式整体豁免。只查形式，不判走查质量。
 
 `--staged` 还做一件全量自查做不了的事：数这个任务**累计**改了几个 `$MODULE_ROOT` 下的文件（从 `plan.md` 进入历史的那次提交算起），**≥ 4 而没有 T2 / T3 的声明就拦下**。这是 6 条信号里唯一可数的「文件数」，也是 T0 / T1 的档位声明不再等人确认之后的机械底线——不打扰的前提是别把 T2 的活说成 T1。
+
+同一任务目录里的跨文件检查（`plan.md` + `journal.md` + 切片）也在这里跑：plan 双轴目标 vs journal 双轴、映射表「无」行 vs verification、收尾 rev 与 plan rev、journal delivered vs 切片 partial / undelivered、cancelled 前置与下游 completed、切片非 shared 文件范围重叠（含两个 in_progress 动态兜底）、worktree 清理记录；旧格式（没有新键）按旧格式豁免。
 
 判断归属只认**这次提交碰到的任务目录**。没碰任何任务目录（计划先提交、代码后提交）时，量的是**两者取大**：本次索引的改动数，以及所有在飞的 T0 / T1 任务各自的累计值。**不会**因为仓库里另有一个 T2 任务就放行——那样等于给规模底线开了个永久后门；也不会退回「所有在飞任务」——那样一个没归档的 T2 任务会让底线永久失效。反过来，只要这次提交涉及的任务里有一个声明了 T2 / T3，就不按规模拦截——但那要求该任务**有 `plan.md`**：只在 `prd.md` 里写 `T2`、没有计划的，**本次提交碰到该任务目录时**闸门会先报「声明了 T2/T3，但没有 plan.md」再接规模检查（没有计划就没有批准，也没有可审的对象）：改动的文件没法可靠地归到具体某个任务，硬归会把跨任务提交误判成 T2。
 

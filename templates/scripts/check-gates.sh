@@ -48,12 +48,21 @@
 #   （半角冒号 + 一个空格，键固定 ASCII）。块内写歪（全角冒号、大小写变体、多余文字、
 #   不认识的键）一律报违规并给出正确写法；`键:` 后面留空 = 还没填。散文区里写这些
 #   字段不再被读取。每类文件只认自己那几个键：
-#     plan.md    tier ∈ T0–T3、type ∈ feat / refactor / bug-repro / bug-norepro
+#     plan.md    tier ∈ T0–T3、type ∈ feat / refactor / bug-repro / bug-norepro、
+#                target_delivery ∈ undelivered / partial / delivered、
+#                target_verification ∈ unchecked / isolated / end_to_end、
+#                confidence ∈ speculative / plausible / validated / verified、rev = 正整数
 #     prd.md     tier（可选）
 #     journal.md status ∈ DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT、
 #                commit（一个 SHA）、rejections（十进制整数）、
-#                walkthrough ∈ done / na / failed（空 = 未填；头块有这个键就是新格式）
-#     NN-*.md    type ∈ slice / decision、tier、status ∈ pending / in_progress / completed、commit
+#                walkthrough ∈ done / na / failed（空 = 未填；头块有这个键就是新格式）、
+#                delivery ∈ undelivered / partial / delivered、
+#                verification ∈ unchecked / isolated / end_to_end、
+#                blocked_reason ∈ waiting_on / needs_user / cannot_complete
+#     NN-*.md    type ∈ slice / decision、tier、
+#                status ∈ pending / in_progress / completed / cancelled、commit、
+#                delivery ∈ undelivered / partial / delivered、
+#                verification ∈ unchecked / isolated / end_to_end
 #   判注释只认**行首**的 `<!--`：正文/行内代码里出现的 `<!--` 当字面量（文档谈论闸门
 #   机制时最自然的写法就是这个形）。行首的注释没闭合时只报这一条真因并跳过该文件的
 #   其余检查——以前会把后文整篇吞掉，然后报十条「缺 N 节」。
@@ -63,6 +72,14 @@
 #              测试 Seam 四行要么全填要么全空、
 #              bug 任务的闸门 A 字段（含 ≥3 条排序假设，数的是 `- **3–5 个排序假设**:`
 #              下面列了几条，标签里带不带 `3–5 个` 都认）、bug-norepro 必须声明 T3
+#              新格式（带 target_delivery / target_verification / confidence / rev 键之一）：
+#                rev 必填且为整数，rev>1 时「## 修订记录」非空；
+#                T2 / T3 必须填 target_delivery / target_verification / confidence，
+#                confidence 为 speculative / plausible 时「最弱假设」必填，
+#                validated / verified 时「置信度证据」必填；
+#                speculative 的第一步须含调研 / 探针，或计划里写明接受风险；
+#                T2 / T3 的「## 验收-证据映射表」须存在、每行证据非空、类型合法，
+#                「无」行必须带理由。旧 plan（无新键）按旧格式豁免。
 #   - prd.md：验收标准非空且有条目；头块里的 tier 填了就必须合法（不强制存在）
 #   - journal.md：章节齐全（含雾区变化 / 一致性走查）、头块的 status 合法、验证结果有内容且不写「应该可以」、
 #                 改动清单已填且没留模板占位符（src/... 或 <...>）、
@@ -71,6 +88,13 @@
 #                 `去向: memory` / `去向: journal`——只判有没有出口，不判内容质量。
 #                 「验证结果」的判据是**有证据**：`- TODO`、`- 无`、`- 字段: 无` 一律不算
 #                 结果（全过就写表格或带证据的条目，例如 `- npm test: 12 passed`）
+#                 新格式（带 delivery / verification / blocked_reason 键之一）：
+#                 收尾时 delivery / verification 必填；DONE ⇒ delivered 且 verification≠unchecked；
+#                 DONE_WITH_CONCERNS ⇒ partial 或 isolated/unchecked；walkthrough done ⇒ end_to_end；
+#                 BLOCKED / NEEDS_CONTEXT ⇒ delivery≠delivered、blocked_reason 必填、正文有
+#                 `恢复条件: ...`；「结束状态」必填「计划收尾 rev」整数；「下一步」每条要有
+#                 `分级: 必须/建议` 与 `去向:`（DONE 时「必须」项的去向须是已存在的后续
+#                 tasks/<目录>，不能是本任务）；旧 journal（无新键）整体豁免。
 #   - journal.md 的用户路径走查形式（只看形式，不判质量）：
 #                 头块有 `walkthrough:` 键（新格式）时必须有第 12 节「## 用户路径走查」；
 #                 status 非空（收尾）时 `walkthrough:` 必须填 done / na / failed；
@@ -84,7 +108,18 @@
 #   - NN-*.md（切片）：头块的 type / tier / status 合法、优先级（正文 `- **优先级**: P0`）合法、
 #                      演示与完成标准非空、文件范围与被谁挡已填、确认清单至少一条且全勾、
 #                      status 是 completed 时头块的 commit 必须回填；
-#                      决策条目则要求问题 / 结论 / 依据三字段非空
+#                      决策条目则要求问题 / 结论 / 依据三字段非空。
+#                      新格式（带 delivery / verification 键之一）：completed 时 delivery 必须
+#                      delivered 且 verification 必填；cancelled 时「取消原因」必填；
+#                      文件范围每行一个路径、不许 glob、已有目录须以 / 结尾，`shared:` 为例外；
+#                      填了 worktree 须以 `../` 开头且同时填分支（串行留空豁免）。
+#   - 同任务跨文件（plan + journal + 切片，新键豁免旧格式）：plan 双轴目标与 journal 双轴
+#     对账（低于目标时已完成状态只能 DONE_WITH_CONCERNS 并写「低于目标原因」）；映射表有
+#     「无」行时 journal verification 不许 end_to_end；收尾 rev 与 plan rev 一致；journal
+#     delivered 而任一切片 partial / undelivered 拦；前置切片 cancelled 时下游不许 completed；
+#     cancelled 切片且 journal delivered 时须在「下一步」说明取消与范围变化（否则降
+#     DONE_WITH_CONCERNS）；非 shared 切片文件范围重叠联合拦下（两个 in_progress 额外标
+#     动态兜底）；切片填了 worktree 时 journal 收尾须有「worktree 清理」记录。
 #   - review.md（裁决单）：任务档位是 T2 / T3、且任务**已经开工**时必须存在——plan.md /
 #                          prd.md / 切片里**任何一处**的头块写了 `tier: T2` / `tier: T3` 就算，
 #                          不依赖 plan.md 是否存在；三个版本（索引 / HEAD / 工作区）取并集。
@@ -131,6 +166,7 @@
 #   双轴不合并、走查质量（内容是否真的走过、证据是否充分）、一次性产物是否按生效口径摆放、命令是否真跑过、
 #   档位**高报**（声明得比实际大），以及 6 条信号里的跨模块 / 动公开接口 /
 #   行为变化 / 不可逆性四条——只有文件数一条两侧都查：≥ 4 必须在 T2/T3。
+#   置信度定级是否诚实、worktree 是否真的隔离/清理、共享文件合并是否串行，机器也验不了。
 #   **任务是否真的收尾了**（journal.md 在提交之后才写，机器判断不了「这个任务结束了没有」）。
 #
 # 退出码：0 = 通过，1 = 有违规，2 = 用法/环境/配置错误，3 = 超时或总预算没查完（按拦截处理）。
@@ -1075,6 +1111,26 @@ check_plan()    { run_check plan    "$1"; }
 check_prd()     { run_check prd     "$1"; }
 check_journal() { run_check journal "$1"; }
 check_slice()   { run_check slice   "$1"; }
+
+# 同一任务目录里 plan / journal / 切片的跨文件一致性（双轴目标对账、
+# 映射表「无」行、cancelled 依赖、切片文件范围重叠等）。旧格式按旧格式豁免。
+check_task_cross() {
+    local d="$1" f out rc=0
+    local -a files=()
+    [ -f "$d/plan.md" ] && files+=("$d/plan.md")
+    [ -f "$d/journal.md" ] && files+=("$d/journal.md")
+    for f in "$d"/[0-9][-_]*.md "$d"/[0-9][0-9][-_]*.md; do
+        [ -f "$f" ] || continue
+        files+=("$f")
+    done
+    [ "${#files[@]}" -gt 0 ] || return 0
+    out="$(awk -v kind=task -v fpath="$d" -f "$AWK_PROG" "${files[@]}" 2>&1)" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        fail "跨文件一致性检查（$d）执行失败：awk 退出码 $rc —— $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
+        return
+    fi
+    emit_violations "$out"
+}
 
 # 文档里的相对引用必须指向真实存在的文件。
 #
@@ -2242,6 +2298,7 @@ run_task_files() {
             fail "$u: 不认识的任务文件名 —— 任务目录里只可能是 plan.md / prd.md / journal.md / review.md，或 NN-*.md 切片（NN 是 1–2 位数字）"
             any=1
         done
+        check_task_cross "$d"
         [ "$any" -eq 1 ] || printf '%s\n' "跳过 $d（还没有 plan.md / journal.md / NN-*.md）"
     done
 }
