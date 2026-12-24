@@ -119,14 +119,29 @@ prd_text() {
 }
 
 # 一份能过闸门的 review.md。$1 可选地挖空某处：
-#   empty_原文  empty_结论  empty_审查者
+#   empty_原文  empty_结论  empty_审查者  no_覆盖
+#   no_scope（有头块键、删掉范围对账节）  empty_scope（只留占位符）
+#   no_key_value（scope_reconciled 留空）  legacy（旧格式：无头块键、无范围对账节）
 review_text() {
     local hole="${1:-}"
+    if [ "$hole" != "legacy" ]; then
+        printf '<!-- gate\n'
+        [ "$hole" = "no_key_value" ] && printf 'scope_reconciled:\n' || printf 'scope_reconciled: yes\n'
+        printf -- '-->\n\n'
+    fi
     printf '# 审查裁决单\n\n## 审查范围\n\n'
     [ "$hole" = "empty_审查者" ] && printf -- '- **审查者**:\n' || printf -- '- **审查者**: 独立子 agent\n'
     printf -- '- **固定点**: `abc1234`\n'
     printf -- '- **给了它什么**: prd.md、plan.md、diff、AGENTS.md\n'
     printf -- '- **轮次**: 1\n\n'
+    if [ "$hole" != "legacy" ] && [ "$hole" != "no_scope" ]; then
+        printf '## 范围对账\n\n'
+        if [ "$hole" = "empty_scope" ]; then
+            printf -- '- **diff --stat**:\n- **逐项计划内 / 计划外**:\n  - <文件 / 项 → 计划内 / 计划外 + 理由>\n\n'
+        else
+            printf -- '- **diff --stat**:\n  - docs/commands.md | 2 +-\n  - src/a.sh | 10 +++++\n- **逐项计划内 / 计划外**:\n  - docs/commands.md → 计划内\n  - src/a.sh → 计划内\n\n'
+        fi
+    fi
     printf '## 审查者原文\n\n'
     if [ "$hole" != "empty_原文" ]; then
         printf '## 改动摘要\n\n补了边界判断。\n\n'
@@ -2178,6 +2193,457 @@ if ( cd "$CJ" && "$B" "$INIT" cjk-proj >/dev/null 2>&1 ); then
 else
     no "在中文+空格目录里生成项目"
 fi
+
+# ---------------------------------------------------------------- 十条改进（双轴 / 映射表 / 置信度 / 下一步 / 阻塞取消 / rev / 切片范围 / worktree）
+
+new_plan_text() {
+    local tier="${1:-T2}" td="${2:-delivered}" tv="${3:-end_to_end}" conf="${4:-plausible}" rev="${5:-1}"
+    local record="${6:-- 无}"
+    local mapping="${7:-| 功能可用 | bash scripts/check-gates.sh | 命令 |}"
+    local weakest="${8-假设接口可用，猜错代价是改接口层}"
+    local evidence="${9-}"
+    local step1="${10-改 a}"
+    printf '<!-- gate\ntier: %s\ntype: feat\ntarget_delivery: %s\ntarget_verification: %s\nconfidence: %s\nrev: %s\n-->\n\n' \
+        "$tier" "$td" "$tv" "$conf" "$rev"
+    printf '# 实施计划\n\n## 任务概要\n\n'
+    printf -- '- **目标**: 做一个功能\n- **相关文件**:\n  - src/a.sh\n- **验证命令**: `bash scripts/check-gates.sh`\n'
+    printf -- '- **最弱假设**: %s\n- **置信度证据**: %s\n\n' "$weakest" "$evidence"
+    printf '## 步骤\n\n| # | 步骤 | 文件范围 | 风险 | 验证 |\n|---|---|---|---|---|\n| 1 | %s | src/a.sh | 低 | 跑闸门 |\n\n' "$step1"
+    printf '## 验收-证据映射表\n\n| 验收条目 | 证据方式 | 类型 |\n|---|---|---|\n%s\n\n' "$mapping"
+    printf '## 测试 Seam\n\n## 用户路径走查\n\n- **执行者**: T2 审查者走\n- **用户入口**: README\n- **主要路径与预期**:\n  1. 打开 → 看到\n- **不适用理由或等价替代**: 无\n\n'
+    printf '## 修订记录\n\n%s\n\n' "$record"
+    printf '## 预估 diff 范围\n\n- 新增文件: 无\n- 修改文件: src/a.sh\n- 删除文件: 无\n\n## 确认\n\n- [x] 已确认\n'
+}
+
+new_journal_text() {
+    local status="${1:-DONE}" del="${2:-delivered}" ver="${3:-end_to_end}" wt="${4:-done}" br="${5:-}" rev="${6:-1}"
+    printf '<!-- gate\nstatus: %s\ncommit: abc1234\nrejections: 0\nwalkthrough: %s\ndelivery: %s\nverification: %s\nblocked_reason: %s\n-->\n\n' \
+        "$status" "$wt" "$del" "$ver" "$br"
+    cat <<'MD'
+# 执行日志
+
+## 目标
+
+- 做功能
+
+## 主要提交
+
+- abc1234
+
+## 改动文件清单
+
+| 文件 | 改动 |
+|---|---|
+| `src/a.sh` | 新增 |
+
+## 验证结果
+
+| 命令 | 结果 |
+|---|---|
+| `bash scripts/check-gates.sh` | 通过 |
+
+## 用户路径走查
+
+- **执行者**: T2 审查者
+- **步骤与结果**:
+  1. 打开入口 → 看到结果
+- **证据**: `tasks/2026-01-01-t2/evidence/walkthrough/run.txt`
+- **卡点**: 无
+- **不适用理由或等价替代**: 无
+- **结论**: 通过
+- **走查打回次数**: 0
+
+## 遇到的问题
+
+- 无
+
+## 下次注意什么
+
+- 无
+
+## 涉及的 ADR
+
+- 无
+
+## 下一步
+
+- 无
+
+## 雾区变化
+
+- **解掉的雾区项**: 无
+- **新增的雾区项**: 无
+
+## 一致性走查
+
+- **本次是否走查**: 未到触发条件
+
+## 结束状态
+
+MD
+    printf -- '- **计划收尾 rev**: %s\n- **低于目标原因**: 无\n- **worktree 清理**: 无并行切片\n恢复条件:\n' "$rev"
+}
+
+write_slice() { # file status delivery verification deps paths_block [worktree] [branch] [cancel]
+    local f="$1" st="$2" del="$3" ver="$4" deps="$5" paths="$6" wtree="${7:-}" branch="${8:-}" cancel="${9:-}"
+    cat > "$f" <<MD
+<!-- gate
+type: slice
+tier: T2
+status: $st
+commit: abc1234
+delivery: $del
+verification: $ver
+-->
+
+# 切片
+
+## 切片必填
+
+- **优先级**: P0
+- **完成后可以看到什么**: 页面上看到
+- **完成标准**: 命令退出 0
+- **文件范围**:
+$paths
+- **被谁挡**: $deps
+- **worktree**: $wtree
+- **分支**: $branch
+- **取消原因**: $cancel
+
+## 不做什么
+
+- 无
+
+## 确认
+
+- [x] 已确认
+MD
+}
+
+set_next_steps() { # file text
+    REPL="$2" awk '
+        BEGIN { n = split(ENVIRON["REPL"], A, "\n") }
+        /^## 下一步$/ { print; print ""; for (i = 1; i <= n; i++) print A[i]; skipping = 1; next }
+        skipping && /^## 雾区变化$/ { skipping = 0 }
+        !skipping { print }
+    ' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+
+seed_t2() { # project dir
+    local p="$1" d="$1/tasks/2026-01-01-t2"
+    mkdir -p "$d"
+    new_plan_text > "$d/plan.md"
+    review_text > "$d/review.md"
+    new_journal_text > "$d/journal.md"
+}
+
+run_full() { ( cd "$1" && "$B" scripts/check-gates.sh 2>&1 ); }
+
+sec "T1: 双轴 / 映射表 / 置信度 / rev / 下一步 / 阻塞 / 取消 / 切片重叠 / worktree"
+echo "== T-new: T2 新格式基线（plan + review + journal）通过 =="
+P="$TMP/tnew"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+out="$(run_full "$P")"; rc=$?
+if [ "$rc" -eq 0 ]; then ok "T2 新格式基线通过"; else no "T2 新格式基线通过（实际 $rc）"; dump_out "$out"; fi
+
+echo "== T-dual: DONE 但 delivery=partial 拦下 =="
+P="$TMP/tdual"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+subst "$P/tasks/2026-01-01-t2/journal.md" 's/^delivery: delivered$/delivery: partial/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "DONE + delivery=partial 被拦" || { no "DONE + delivery=partial 应被拦"; dump_out "$out"; }
+has "DONE 必须 delivery=delivered" "$out" "报出 DONE 的 delivery 约束"
+
+echo "== T-slice-completed: 切片 completed 但 delivery≠delivered 拦下 =="
+P="$TMP/tslc"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" completed partial isolated 无 "  - src/one.sh"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "completed 切片 delivery=partial 被拦" || { no "completed 切片 delivery=partial 应被拦"; dump_out "$out"; }
+has "完成的切片 delivery 必须是 delivered" "$out" "报出切片 completed 的 delivery 约束"
+
+echo "== T-mapping: 映射表「无」行 + verification=end_to_end 拦下；无理由也拦 =="
+P="$TMP/tmap"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+new_plan_text T2 delivered end_to_end plausible 1 "- 无" "| 功能可用 | 没有可自动验证的部分 | 无 |" > "$P/tasks/2026-01-01-t2/plan.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "映射表「无」行 + end_to_end 被拦" || { no "映射表「无」行 + end_to_end 应被拦"; dump_out "$out"; }
+has "有「无」类型行" "$out" "报出映射表「无」行与 verification 冲突"
+P="$TMP/tmap2"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+new_plan_text T2 delivered isolated plausible 1 "- 无" "| 功能可用 | 无 | 无 |" > "$P/tasks/2026-01-01-t2/plan.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "映射表「无」行不带理由被拦" || { no "映射表「无」行不带理由应被拦"; dump_out "$out"; }
+has "证据方式必须写理由" "$out" "报出「无」行缺少理由"
+
+echo "== T-confidence: validated 无证据引用拦下；speculative 无最弱假设拦下 =="
+P="$TMP/tconf"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+new_plan_text T2 delivered end_to_end validated 1 "- 无" "| 功能可用 | bash scripts/check-gates.sh | 命令 |" "" "" > "$P/tasks/2026-01-01-t2/plan.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "validated 无置信度证据被拦" || { no "validated 无置信度证据应被拦"; dump_out "$out"; }
+has "「置信度证据」必填" "$out" "报出 validated 缺证据引用"
+P="$TMP/tspec"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+new_plan_text T2 delivered end_to_end speculative 1 "- 无" "| 功能可用 | bash scripts/check-gates.sh | 命令 |" "" "" > "$P/tasks/2026-01-01-t2/plan.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "speculative 无最弱假设被拦" || { no "speculative 无最弱假设应被拦"; dump_out "$out"; }
+has "「最弱假设」必填" "$out" "报出 speculative / plausible 缺最弱假设"
+
+echo "== T-next: DONE 时下一步「必须」项去向非任务目录拦下 =="
+P="$TMP/tnext"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+set_next_steps "$P/tasks/2026-01-01-t2/journal.md" $'- 补文档\n  分级: 必须\n  去向: docs'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "DONE + 必须项去向 docs 被拦" || { no "DONE + 必须项去向 docs 应被拦"; dump_out "$out"; }
+has "「必须」项去向必须是后续 task 目录" "$out" "报出必须项去向非后续任务目录"
+mkdir -p "$P/tasks/2026-01-02-followup"
+cd "$P" && git add -A >/dev/null 2>&1 && git -c user.email=t@t -c user.name=t -c core.hooksPath=/dev/null commit -qm followup >/dev/null 2>&1
+set_next_steps "$P/tasks/2026-01-01-t2/journal.md" $'- 建后续任务\n  分级: 必须\n  去向: tasks/2026-01-02-followup/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "必须项指向已建后续任务目录放行" || { no "必须项指向已建后续任务目录应放行（实际 $rc）"; dump_out "$out"; }
+
+echo "== T-block: BLOCKED 缺 blocked_reason / 恢复条件拦下 =="
+P="$TMP/tblock"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+new_journal_text BLOCKED partial end_to_end done "" > "$P/tasks/2026-01-01-t2/journal.md"
+subst "$P/tasks/2026-01-01-t2/journal.md" 's/^blocked_reason: $/blocked_reason: needs_user/; s/^恢复条件:$/恢复条件: 等用户提供接口清单/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "BLOCKED 填全 blocked_reason 与恢复条件放行" || { no "BLOCKED 填全应放行（实际 $rc）"; dump_out "$out"; }
+subst "$P/tasks/2026-01-01-t2/journal.md" 's/^blocked_reason: needs_user$/blocked_reason: /'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "BLOCKED 缺 blocked_reason 被拦" || { no "BLOCKED 缺 blocked_reason 应被拦"; dump_out "$out"; }
+has "blocked_reason" "$out" "报出 blocked_reason 未填"
+subst "$P/tasks/2026-01-01-t2/journal.md" 's/^blocked_reason: $/blocked_reason: needs_user/; s/^恢复条件: 等用户提供接口清单$//'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "BLOCKED 缺恢复条件被拦" || { no "BLOCKED 缺恢复条件应被拦"; dump_out "$out"; }
+has "缺固定行" "$out" "报出缺恢复条件固定行"
+
+echo "== T-cancel: cancelled 前置切片 + 下游 completed 拦下 =="
+P="$TMP/tcancel"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" cancelled "" "" 无 "  - src/one.sh" "" "" "需求取消"
+write_slice "$P/tasks/2026-01-01-t2/02-b.md" completed delivered isolated 01 "  - src/two.sh"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "前置 cancelled 而下游 completed 被拦" || { no "前置 cancelled 下游 completed 应被拦"; dump_out "$out"; }
+has "已 cancelled" "$out" "报出 cancelled 前置约束"
+
+echo "== T-rev: rev>1 但修订记录为空拦下 =="
+P="$TMP/trev"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+new_plan_text T2 delivered end_to_end plausible 2 "- 无" > "$P/tasks/2026-01-01-t2/plan.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "rev=2 且修订记录为空被拦" || { no "rev=2 空修订记录应被拦"; dump_out "$out"; }
+has "「## 修订记录」为空" "$out" "报出 rev>1 修订记录为空"
+
+echo "== T-overlap: 非 shared 切片范围重叠拦下；shared 放行 =="
+P="$TMP/toverlap"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" pending "" "" 无 "  - src/one.sh"
+write_slice "$P/tasks/2026-01-01-t2/02-b.md" pending "" "" 无 "  - src/one.sh"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "非 shared 重叠被拦" || { no "非 shared 重叠应被拦"; dump_out "$out"; }
+has "重叠" "$out" "报出重叠路径与处理方式"
+write_slice "$P/tasks/2026-01-01-t2/02-b.md" pending "" "" 无 "  - shared: src/one.sh"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "shared 重叠放行" || { no "shared 重叠应放行（实际 $rc）"; dump_out "$out"; }
+
+echo "== T-journal-slice: journal delivered 但切片 partial 拦下 =="
+P="$TMP/tjsl"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" in_progress partial isolated 无 "  - src/one.sh"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "journal delivered + 切片 partial 被拦" || { no "journal delivered + 切片 partial 应被拦"; dump_out "$out"; }
+has "任一切片 partial / undelivered" "$out" "报出 journal delivered 与切片冲突"
+
+echo "== T-target: 低于 plan 目标只能 DONE_WITH_CONCERNS 并写原因 =="
+P="$TMP/ttarget"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+new_journal_text DONE_WITH_CONCERNS partial end_to_end done "" > "$P/tasks/2026-01-01-t2/journal.md"
+subst "$P/tasks/2026-01-01-t2/journal.md" 's/^- \*\*低于目标原因\*\*: 无$/- **低于目标原因**:/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "低于目标未写原因被拦" || { no "低于目标未写原因应被拦"; dump_out "$out"; }
+has "低于目标原因" "$out" "报出低于目标须写明原因"
+subst "$P/tasks/2026-01-01-t2/journal.md" 's/^- \*\*低于目标原因\*\*:$/- **低于目标原因**: 用户要求先交付核心路径/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "低于目标写原因且 DONE_WITH_CONCERNS 放行" || { no "低于目标写原因应放行（实际 $rc）"; dump_out "$out"; }
+
+echo "== T-cancel-scope: cancelled 切片 + journal delivered 须说明范围变化 =="
+P="$TMP/tcs"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" cancelled "" "" 无 "  - src/one.sh" "" "" "需求取消"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "cancelled 切片 + delivered 未说明范围变化被拦" || { no "cancelled + delivered 未说明应被拦"; dump_out "$out"; }
+has "写明取消的切片与范围变化" "$out" "报出 cancelled 切片范围变化说明"
+set_next_steps "$P/tasks/2026-01-01-t2/journal.md" $'- 01-a 已取消，范围变化：只交付剩余切片\n  分级: 建议\n  去向: journal'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "cancelled 切片 + 下一步说明范围变化放行" || { no "cancelled + 下一步说明应放行（实际 $rc）"; dump_out "$out"; }
+
+echo "== T-worktree: 填了 worktree 须记录清理结果 =="
+P="$TMP/twt"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" in_progress "" "" 无 "  - src/one.sh" "../p-worktrees/01" "slice-01"
+subst "$P/tasks/2026-01-01-t2/journal.md" 's/^- \*\*worktree 清理\*\*: 无并行切片$/- **worktree 清理**:/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "有 worktree 但未写清理结果被拦" || { no "有 worktree 未写清理应被拦"; dump_out "$out"; }
+has "worktree 清理" "$out" "报出 worktree 清理记录缺失"
+subst "$P/tasks/2026-01-01-t2/journal.md" 's/^- \*\*worktree 清理\*\*:$/- **worktree 清理**: git worktree list 只剩主目录/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "worktree 清理已记录放行" || { no "worktree 清理已记录应放行（实际 $rc）"; dump_out "$out"; }
+
+echo "== T-legacy: 旧格式 journal（无新键）豁免 =="
+P="$TMP/tlegacy"; new_project "$P" || { echo "建项目失败"; exit 2; }
+mkdir -p "$P/tasks/2026-01-01-old"
+plan_text T1 > "$P/tasks/2026-01-01-old/plan.md"
+journal_text done DONE > "$P/tasks/2026-01-01-old/journal.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "旧格式 journal 通过（新规则豁免）" || { no "旧格式 journal 应通过（实际 $rc）"; dump_out "$out"; }
+
+echo "== T-t1: T1 不填验收-证据映射表通过 =="
+P="$TMP/tt1"; new_project "$P" || { echo "建项目失败"; exit 2; }
+mkdir -p "$P/tasks/2026-01-01-t1"
+new_plan_text T1 delivered end_to_end plausible 1 > "$P/tasks/2026-01-01-t1/plan.md"
+awk '/^## 验收-证据映射表$/{skip=1; next} skip && /^## 测试 Seam$/{skip=0} !skip{print}' \
+    "$P/tasks/2026-01-01-t1/plan.md" > "$P/tasks/2026-01-01-t1/plan.md.tmp"
+mv "$P/tasks/2026-01-01-t1/plan.md.tmp" "$P/tasks/2026-01-01-t1/plan.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "T1 不填验收-证据映射表通过" || { no "T1 不填验收-证据映射表应通过（实际 $rc）"; dump_out "$out"; }
+
+sec "T2: 审查问题修复轮回归（speculative / rev / 依赖 / glob / 去向 / 归一化 / review / awk 错误）"
+
+echo "== T-spec-tpl: 真实模板复制 + speculative 非探针第一步，说明文字含「接受风险」不能放行 =="
+P="$TMP/tspec-tpl"; new_project "$P" || { echo "建项目失败"; exit 2; }
+D="$P/tasks/2026-01-01-spec"; mkdir -p "$D"
+cp "$P/tasks/_template/plan.md" "$D/plan.md"
+cp "$P/tasks/_template/journal.md" "$D/journal.md"
+subst "$D/plan.md" 's/^tier:$/tier: T2/; s/^type:$/type: feat/; s/^target_delivery:$/target_delivery: delivered/; s/^target_verification:$/target_verification: end_to_end/; s/^confidence:$/confidence: speculative/; s/^rev:$/rev: 1/; s/^- \*\*目标\*\*:/- **目标**: 改一个地方/; s/^| 1 | | | | |$/| 1 | 改 a | src\/a.sh | 低 | 跑闸门 |/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "真实模板复制 + speculative 绕过被拦" || { no "真实模板复制 + speculative 绕过应被拦"; dump_out "$out"; }
+has "confidence=speculative 时第一步必须是调研 / 探针" "$out" "报出 speculative 须调研 / 探针或固定风险接受行"
+has "接受风险" "$(cat "$D/plan.md")" "模板正文仍保留说明文字，证明不是靠删字样放行"
+
+echo "== T-spec-ok: 「## 确认」固定行 风险接受: 批准人 / 日期 放行；缺日期拦下 =="
+P="$TMP/tspec-ok"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+new_plan_text T2 delivered end_to_end speculative 1 "- 无" "| 功能可用 | bash scripts/check-gates.sh | 命令 |" "假设接口可用，猜错代价是改接口层" "" "改 a" > "$P/tasks/2026-01-01-t2/plan.md"
+printf '\n- 风险接受: 张三 / 2026-12-24\n' >> "$P/tasks/2026-01-01-t2/plan.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "确认里固定风险接受行（批准人+日期）放行" || { no "确认里固定风险接受行应放行（实际 $rc）"; dump_out "$out"; }
+subst "$P/tasks/2026-01-01-t2/plan.md" 's/风险接受: 张三 \/ 2026-12-24/风险接受: 张三/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "风险接受缺日期被拦" || { no "风险接受缺日期应被拦"; dump_out "$out"; }
+has "confidence=speculative 时第一步必须是调研 / 探针" "$out" "缺日期的风险接受行不算结构化声明"
+
+echo "== T-rev-t1: T1 的 plan rev 与 journal 计划收尾 rev 不一致要拦 =="
+P="$TMP/trev-t1"; new_project "$P" || { echo "建项目失败"; exit 2; }
+D="$P/tasks/2026-01-01-t1"; mkdir -p "$D"
+new_plan_text T1 delivered end_to_end plausible 1 > "$D/plan.md"
+new_journal_text DONE delivered end_to_end done "" 2 > "$D/journal.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "T1 rev 不一致被拦" || { no "T1 rev 不一致应被拦"; dump_out "$out"; }
+has "计划收尾 rev" "$out" "报出 T1 计划收尾 rev 与 plan 不一致"
+subst "$D/journal.md" 's/^- \*\*计划收尾 rev\*\*: 2$/- **计划收尾 rev**: 1/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "T1 rev 一致放行" || { no "T1 rev 一致应放行（实际 $rc）"; dump_out "$out"; }
+
+echo "== T-deps-date: 被谁挡里的日期 / ADR 号不当作切片依赖 =="
+P="$TMP/tdepdate"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" cancelled "" "" 无 "  - src/one.sh" "" "" "需求取消"
+write_slice "$P/tasks/2026-01-01-t2/02-b.md" completed delivered isolated "2026-01-01, 2026/01/01, ADR-0001" "  - src/two.sh"
+set_next_steps "$P/tasks/2026-01-01-t2/journal.md" $'- 01-a 已取消，范围变化：只交付剩余切片\n  分级: 建议\n  去向: journal'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "被谁挡写日期 / ADR 号不误拦" || { no "被谁挡写日期 / ADR 号不该被当作依赖（实际 $rc）"; dump_out "$out"; }
+
+echo "== T-cancel-id: 「下一步」日期里的数字不能冒充 cancelled 切片编号 =="
+P="$TMP/tcsdate"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" cancelled "" "" 无 "  - src/one.sh" "" "" "需求取消"
+set_next_steps "$P/tasks/2026-01-01-t2/journal.md" $'- 2026-01-02 交付剩余范围\n  分级: 建议\n  去向: journal'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "下一步日期里的 01 不能充当取消切片说明" || { no "下一步日期里的 01 不应冒充切片编号"; dump_out "$out"; }
+has "写明取消的切片与范围变化" "$out" "仍报出须写明取消的切片与范围变化"
+
+echo "== T-glob: 文件范围只拦真正的 glob，[id] 等动态段放行 =="
+P="$TMP/tglobok"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" pending "" "" 无 $'  - src/app/[id]/page.tsx\n  - src/app/[...slug]/page.tsx\n  - src/app/[[...slug]]/page.tsx'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "文件范围 [id] / [...slug] 动态段放行" || { no "文件范围动态段应放行（实际 $rc）"; dump_out "$out"; }
+P="$TMP/tglobstar"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" pending "" "" 无 "  - src/*.sh"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "文件范围 * 被拦" || { no "文件范围 * 应被拦"; dump_out "$out"; }
+has "含 glob" "$out" "报出 * glob"
+P="$TMP/tglobcls"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" pending "" "" 无 "  - src/app/[a-z]/page.tsx"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "文件范围字符类 [a-z] 被拦" || { no "文件范围 [a-z] 应被拦"; dump_out "$out"; }
+has "含 glob" "$out" "报出字符类 glob"
+
+echo "== T-dest-tpl: DONE 必须项去向不能是 tasks/_template =="
+P="$TMP/tnext-tpl"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+set_next_steps "$P/tasks/2026-01-01-t2/journal.md" $'- 补后续\n  分级: 必须\n  去向: tasks/_template/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "DONE 必须项指向 tasks/_template 被拦" || { no "DONE 必须项指向模板应被拦"; dump_out "$out"; }
+has "「必须」项去向必须是后续 task 目录" "$out" "报出必须项去向须是真实后续任务目录"
+
+echo "== T-overlap-norm: ./src/a.sh 与 src/a.sh 归一化后重叠被拦 =="
+P="$TMP/toverlap-norm"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+write_slice "$P/tasks/2026-01-01-t2/01-a.md" pending "" "" 无 "  - src/a.sh"
+write_slice "$P/tasks/2026-01-01-t2/02-b.md" pending "" "" 无 "  - ./src/a.sh"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "./ 前缀路径重叠被拦" || { no "./ 前缀路径重叠应被拦"; dump_out "$out"; }
+has "重叠" "$out" "报出归一化后的路径重叠"
+write_slice "$P/tasks/2026-01-01-t2/02-b.md" pending "" "" 无 "  - ./src/b.sh"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "./ 前缀不同路径归一化后不误报重叠" || { no "./ 前缀不同路径不应误报（实际 $rc）"; dump_out "$out"; }
+
+echo "== T-review-scope: 新格式 review 范围对账节与键必须卡；旧格式豁免 =="
+P="$TMP/treview-scope"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+review_text no_scope > "$P/tasks/2026-01-01-t2/review.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "review 删掉范围对账节被拦" || { no "review 删掉范围对账应被拦"; dump_out "$out"; }
+has "范围对账" "$out" "报出缺范围对账节"
+review_text empty_scope > "$P/tasks/2026-01-01-t2/review.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "review 范围对账只留占位符被拦" || { no "review 范围对账占位符应被拦"; dump_out "$out"; }
+has "「## 范围对账」留空" "$out" "报出范围对账内容为空"
+review_text no_key_value > "$P/tasks/2026-01-01-t2/review.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "review scope_reconciled 留空被拦" || { no "review scope_reconciled 留空应被拦"; dump_out "$out"; }
+has "scope_reconciled" "$out" "报出 scope_reconciled 未填"
+review_text legacy > "$P/tasks/2026-01-01-t2/review.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "旧格式 review（无新键、无范围对账）豁免" || { no "旧格式 review 应豁免（实际 $rc）"; dump_out "$out"; }
+
+echo "== T-cross-awk: check_task_cross 的 awk 非零退出必须报失败 =="
+P="$TMP/tcross-err"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+printf 'function broken(\n' > "$P/scripts/check-gates.awk"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "跨文件检查 awk 报错不再静默通过" || { no "跨文件检查 awk 报错应判失败"; dump_out "$out"; }
+has "跨文件一致性检查" "$out" "报出跨文件检查执行失败"
+
+echo "== T-docs: 模板与角色文件文档核对 =="
+has '## 范围对账' "$(cat "$TPL/tasks/_template/review.md")" "review 模板含范围对账节"
+has '## 范围对账' "$(cat "$TPL/skills/pre-review/SKILL.md")" "pre-review 含范围对账节"
+has 'scope_reconciled' "$(cat "$TPL/tasks/_template/review.md")" "review 模板含 scope_reconciled 新格式键"
+has '风险接受: <批准人> / <YYYY-MM-DD>' "$(cat "$TPL/tasks/_template/plan.md")" "plan 模板含结构化风险接受固定行说明"
+has '记在下面的「## 结束状态」' "$(cat "$TPL/tasks/_template/journal.md")" "journal 模板 worktree 清理指向结束状态"
+not 'worktree 清理结果也记在这里' "$(cat "$TPL/tasks/_template/journal.md")" "journal 模板不再把 worktree 清理指向下一步"
+has '[id]' "$(cat "$TPL/tasks/_template/slice.md")" "slice 模板写清 [id] 按普通路径字符"
+has '派发深度上限' "$(cat "$TPL/AGENTS.md")" "AGENTS 含派发深度上限"
+has '派发深度上限' "$(cat "$TPL/docs/agents/架构师.md")" "架构师角色含派发深度上限"
+has '派发深度上限' "$(cat "$TPL/docs/agents/执行者.md")" "执行者角色含派发深度上限"
+has '派发深度上限' "$(cat "$TPL/docs/agents/验证者.md")" "验证者角色含派发深度上限"
+has '【工具输出纪律】' "$(cat "$TPL/docs/agents/执行者.md")" "执行者含工具输出纪律节"
+has '先省这里' "$(cat "$TPL/docs/agents/执行者.md")" "工具输出纪律正文含原文"
 
 printf '\n结果: PASS %d / FAIL %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

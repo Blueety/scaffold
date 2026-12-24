@@ -1,6 +1,10 @@
 <!-- gate
 tier:
 type:
+target_delivery:
+target_verification:
+confidence:
+rev:
 -->
 
 # 实施计划
@@ -9,9 +13,23 @@ type:
 > 实施一律交给执行者子 agent，它只读这份文件。
 
 <!-- 机器字段只有一个写法：文件第一行的 gate 头块，一行一键 `键: 值`（半角冒号 + 一个空格）。
-     `tier:` ∈ T0 / T1 / T2 / T3；`type:` ∈ feat / refactor / bug-repro / bug-norepro。
+     `tier:` ∈ T0 / T1 / T2 / T3；`type:` ∈ feat / refactor / bug-repro / bug-norepro；
+     `target_delivery:` ∈ undelivered / partial / delivered；
+     `target_verification:` ∈ unchecked / isolated / end_to_end；
+     `confidence:` ∈ speculative / plausible / validated / verified；
+     `rev:` = 正整数（初始 1，每次修订 +1）。
      写歪了（全角冒号、大小写变体、多余文字）闸门会报违规并给出正确写法；留空 = 还没填。
-     档位判据与 6 条信号见 docs/agents/任务分级.md。 -->
+     档位判据与 6 条信号见 docs/agents/任务分级.md。
+     T2 / T3 批准时必须填 `target_delivery:` / `target_verification:` 与 `confidence:`；
+     收尾时与 journal 的双轴对账，低于目标只能写 DONE_WITH_CONCERNS 并写明原因。
+     初始置信度按**最弱一步**定级（T2 / T3）：
+       speculative = 关键假设未验证；plausible = 有文档/经验但未实测；
+       validated = 关键路径已实测；verified = 同类做过且证据在仓库。
+     validated / verified 必须在任务概要的「置信度证据」附证据引用行（实测记录 / 文档 / 仓库路径）；
+    附不出就降级。speculative 的第一步必须是调研 / 探针切片，或在「## 确认」写固定行
+    `风险接受: <批准人> / <YYYY-MM-DD>`（批准人与日期都要填；模板/说明文字不算）。
+     旧 plan（没有 target_delivery / target_verification / confidence / rev 键）按旧格式豁免；
+     不要删这些新键来伪装旧格式。 -->
 
 ## 任务概要
 
@@ -20,6 +38,8 @@ type:
 - **相关文件**:
   -
 - **验证命令**:
+- **最弱假设**: <speculative / plausible 必填：哪一步是猜的、猜错代价是什么；其余可留空>
+- **置信度证据**: <validated / verified 必填：实测记录 / 文档 / 仓库路径；附不出就降级>
 
 ## 步骤
 
@@ -28,6 +48,17 @@ type:
 | 1 | | | | |
 | 2 | | | | |
 | 3 | | | | |
+
+## 验收-证据映射表
+
+<!-- T2 / T3 必填；T1 不填。逐行把 prd.md 的验收条目落到证据：
+     - 证据方式：具体命令 / 走查步骤 / 人工确认事项；写「无」必须给出理由，不能只写「无」。
+     - 类型只能是：命令 / 走查 / 人工确认 / 无。
+     - 有「无」行的，journal 收尾的 verification 不许写 end_to_end。 -->
+
+| 验收条目 | 证据方式 | 类型 |
+|---|---|---|
+| | | |
 
 ## 测试 Seam
 
@@ -46,12 +77,16 @@ type:
 
 <!-- 验收的一部分：写清谁走、从哪个真实入口走、走到哪算通过。
      不适用必须写理由或 CLI / API 等价替代（不能只写「不适用」）；审查者可以质疑。
-     闸门不硬查本节的字段，由模板、确认清单和审查者看内容。 -->
+     闸门不硬查本节的字段，由模板、确认清单和审查者看内容。
+     面向用户的 T2 / T3 切片任务要指定**最早端到端检查点切片**：早期冒烟走主路径子集，
+     证据留 `tasks/<本任务>/evidence/walkthrough/`；收尾走查只补未走过的分支，不重走未变路径。 -->
 
 - **执行者**: <T1 实现者自走 / T2 审查者走 / T3 独立验证者>
 - **用户入口**: <README 快速开始 / docs/commands.md 的命令 / URL>
 - **主要路径与预期**:
   1. <操作步骤 → 可观察结果>
+- **最早端到端检查点切片**: <面向用户的 T2 / T3 切片任务填切片编号；其他写「无」>
+- **早期冒烟与收尾走查**: <主路径子集 → 证据位置；收尾只补未走过分支，不重走未变路径>
 - **不适用理由或等价替代**: <无 / 理由 / CLI 或 API 等价命令>
 
 ## 修 bug 时必填
@@ -66,6 +101,13 @@ type:
   1.
   2.
   3.
+
+## 修订记录
+
+<!-- rev: 1 时写「无」。每次修订把头块 rev +1，并在本节加一行：
+     改什么 / 为什么 / 谁批准。闸门查 rev 为整数；rev > 1 时本节必须非空。 -->
+
+- 无
 
 ## 不做什么
 
@@ -86,3 +128,5 @@ type:
 - [ ] 测试 seam 已写入本节
 - [ ] 验收清单包含真实用户路径走查（不适用已写明理由或等价替代）
 - [ ] 没有引入不必要依赖
+- [ ] 验收-证据映射表已填（T2 / T3；T1 不填）
+- [ ] speculative 的第一步是调研 / 探针，或用户明确接受风险并在确认里写固定行 `风险接受: <批准人> / <YYYY-MM-DD>`
