@@ -1181,7 +1181,7 @@ check_task_cross() {
     [ "${#files[@]}" -gt 0 ] || return 0
     out="$(awk -v kind=task -v fpath="$d" -f "$AWK_PROG" "${files[@]}" 2>&1)" || rc=$?
     if [ "$rc" -ne 0 ]; then
-        fail "跨文件一致性检查（$d）执行失败：awk 退出码 $rc —— $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
+        fail "跨文件一致性检查（${d}）执行失败：awk 退出码 $rc —— $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
         return
     fi
     emit_violations "$out"
@@ -1419,14 +1419,14 @@ check_anchors() {
             *) note "锚点的 ADR 编号不是 4 位数字：$line"; continue ;;
         esac
         if [ "${#adrs[@]}" -eq 0 ]; then
-            note "锚点指向 ADR-$num，但 docs/adr/ 里还没有任何 ADR：$line"
+            note "锚点指向 ADR-${num}，但 docs/adr/ 里还没有任何 ADR：$line"
             continue
         fi
         found=0
         for id in "${adrs[@]}"; do
             [ "$id" = "$num" ] && { found=1; break; }
         done
-        [ "$found" -eq 1 ] || note "锚点指向 ADR-$num，但 docs/adr/ 里没有这个文件：$line"
+        [ "$found" -eq 1 ] || note "锚点指向 ADR-${num}，但 docs/adr/ 里没有这个文件：$line"
     done <<< "$hits"
     return 0
 }
@@ -1771,9 +1771,9 @@ task_is_high_tier() {
 # 没有判据，仍然靠人看 diff。只数 $MODULE_ROOT 下的文件——量的是「改了多少代码」，
 # 文档、tasks/ 不算。阈值对齐 docs/agents/任务分级.md 的 6 条信号表：文件数 ≥ 4 → T2 起。
 #
-# 只在 --staged 跑：全量自查没有「这次提交」这个基准。$3… = 本次改动涉及的任务目录。
+# 只在 --staged 跑：全量自查没有「这次提交」这个基准。${3}… = 本次改动涉及的任务目录。
 
-# 数 $MODULE_ROOT 下从 $1（可为空 = 只看索引）到索引的改动文件数。
+# 数 $MODULE_ROOT 下从 ${1}（可为空 = 只看索引）到索引的改动文件数。
 # -M：重命名算一次（和 `git diff --stat` 的文件数口径一致）；不认的话一次
 # src/a → src/b 会被数成 2 个文件，小改动被误判成 T2。
 count_code_changes() {
@@ -2075,7 +2075,7 @@ check_architecture() {
         [ -n "$p" ] || continue
         case "$mr_norm/" in "$p/"*) continue ;; esac
         arch_path_exists "$root" "$p" \
-            || fail "docs/architecture.md 声明了模块「$p」，但它不存在"
+            || fail "docs/architecture.md 声明了模块「${p}」，但它不存在"
     done
 
     # 规则 2：$MODULE_ROOT 下的直接子目录必须被某个声明覆盖。
@@ -2103,7 +2103,7 @@ check_architecture() {
                 case "$d/" in "$q/"*) covered=1; break ;; esac
             done
             [ "$covered" -eq 1 ] \
-                || fail "「$d」是 $MODULE_ROOT 下的模块目录，但 docs/architecture.md 的模块表里没有它"
+                || fail "「${d}」是 $MODULE_ROOT 下的模块目录，但 docs/architecture.md 的模块表里没有它"
         done < "$(arch_module_dirs "$staged" "$root" "$mr_norm" "$fold" | feed)"
     fi
 
@@ -2439,13 +2439,13 @@ drift_note() { # $1=signal $2=message
     st="$(profile_exemption_state docs/project-profile.md "$1" "$TODAY")"
     case "$st" in
         active)
-            note "画像漂移已豁免（$1）：$2" ;;
+            note "画像漂移已豁免（${1}）：$2" ;;
         expired)
-            note "画像漂移豁免已过期（$1，到期复查已过）重新警告：$2 —— 请重新确认并更新 docs/project-profile.md 的 ## 豁免 到期复查日期（不许永久豁免）" ;;
+            note "画像漂移豁免已过期（${1}，到期复查已过）重新警告：$2 —— 请重新确认并更新 docs/project-profile.md 的 ## 豁免 到期复查日期（不许永久豁免）" ;;
         invalid)
-            note "画像漂移豁免写法无效（$1）：需 项 / 理由 / 到期复查 YYYY-MM-DD；仍警告：$2" ;;
+            note "画像漂移豁免写法无效（${1}）：需 项 / 理由 / 到期复查 YYYY-MM-DD；仍警告：$2" ;;
         *)
-            note "画像漂移警告（$1）：$2 —— 与 docs/project-profile.md 不符；若画像该改则更新（改画像走 T2 独立审查），若误报在 docs/project-profile.md 的 ## 豁免 写 项 / 理由 / 到期复查 YYYY-MM-DD" ;;
+            note "画像漂移警告（${1}）：$2 —— 与 docs/project-profile.md 不符；若画像该改则更新（改画像走 T2 独立审查），若误报在 docs/project-profile.md 的 ## 豁免 写 项 / 理由 / 到期复查 YYYY-MM-DD" ;;
     esac
 }
 
@@ -2764,7 +2764,7 @@ run_task_files() {
             any=1
         done
         check_task_cross "$d"
-        [ "$any" -eq 1 ] || printf '%s\n' "跳过 $d（还没有 plan.md / journal.md / NN-*.md）"
+        [ "$any" -eq 1 ] || printf '%s\n' "跳过 ${d}（还没有 plan.md / journal.md / NN-*.md）"
     done
 }
 
@@ -3321,7 +3321,7 @@ main() {
             esac
             case "$rel" in
                 tasks/_template|tasks/_template/)
-                    printf '%s\n' "跳过 $rel（模板，不是任务）"
+                    printf '%s\n' "跳过 ${rel}（模板，不是任务）"
                     continue ;;
             esac
             if [ -d "$rel" ]; then dirs+=("$rel"); else fail "找不到任务目录: $a"; fi
@@ -3530,7 +3530,7 @@ main() {
             cache_write_from_file "$meta_tmp" "$CACHE_DIR/meta" || cache_ok=0
         fi
         if [ "$cache_ok" -ne 1 ]; then
-            note "无法写入增量缓存（$CACHE_DIR）"
+            note "无法写入增量缓存（${CACHE_DIR}）"
         fi
     fi
 

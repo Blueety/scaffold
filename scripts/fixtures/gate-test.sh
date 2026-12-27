@@ -450,8 +450,8 @@ not "::test_x" "$out" "报的是文件路径，不是整串 node id"
 # 违规条数与屏幕上打出来的行数一致（曾经差 1：末尾空行被算成一项）
 n_lines="$(printf '%s\n' "$out" | grep -c '^  \[x\]')"
 n_declared="$(printf '%s\n' "$out" | sed -n 's/^闸门检查失败：\([0-9]*\) 项。$/\1/p')"
-[ "$n_lines" = "$n_declared" ] && ok "失败条数与打出来的行数一致（$n_lines）" \
-    || no "失败条数与打出来的行数一致（显示 $n_lines，声明 $n_declared）"
+[ "$n_lines" = "$n_declared" ] && ok "失败条数与打出来的行数一致（${n_lines}）" \
+    || no "失败条数与打出来的行数一致（显示 ${n_lines}，声明 ${n_declared}）"
 
 sec "G-link-3: tasks/README.md 属于被查的活文档"
 echo "== G-link-3: tasks/README.md 属于被查的活文档 =="
@@ -1000,7 +1000,7 @@ wip_commit "$P"
 ( cd "$P" && git update-index --skip-worktree README.md )
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
 has "无法可信地物化" "$out" "skip-worktree 让文件缺失时必须中止，不能静默跳过"
-if [ "$rc" -eq 2 ]; then ok "物化不可信时退出码是 2（环境问题，不是内容违规）"; else no "物化不可信时退出码是 2（实际 $rc）"; fi
+if [ "$rc" -eq 2 ]; then ok "物化不可信时退出码是 2（环境问题，不是内容违规）"; else no "物化不可信时退出码是 2（实际 ${rc}）"; fi
 ( cd "$P" && git update-index --no-skip-worktree README.md )
 
 # smudge 过滤器：索引里是原文，物化出来是另一份 —— 检查器看到的是假的那份
@@ -1012,20 +1012,20 @@ printf 'AAA\n' > "$P/data.txt"
   git rm -q --cached data.txt && git add data.txt )
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
 has "物化出来的内容与索引 blob 不同" "$out" "smudge 过滤器改写内容时必须中止（索引里是原文，检查器看到的是洗白版）"
-if [ "$rc" -eq 2 ]; then ok "smudge 场景退出码是 2"; else no "smudge 场景退出码是 2（实际 $rc）"; fi
+if [ "$rc" -eq 2 ]; then ok "smudge 场景退出码是 2"; else no "smudge 场景退出码是 2（实际 ${rc}）"; fi
 ( cd "$P" && git config --unset filter.smudge.smudge && rm -f .git/info/attributes && git reset -q )
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
 not "无法可信地物化" "$out" "恢复标记后闸门正常工作"
-if [ "$rc" -eq 0 ]; then ok "恢复标记后退出码回到 0"; else no "恢复标记后退出码回到 0（实际 $rc）"; fi
+if [ "$rc" -eq 0 ]; then ok "恢复标记后退出码回到 0"; else no "恢复标记后退出码回到 0（实际 ${rc}）"; fi
 
 sec "G-pristine: 全新项目零改动必须全绿"
 echo "== G-pristine: 全新项目零改动必须全绿 =="
 P="$TMP/pst"; new_project "$P" || { echo "建项目失败"; exit 2; }
 ( cd "$P" && git add -A )
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "全新项目 --staged 零违规"; else no "全新项目 --staged 零违规（实际 $rc）"; printf '%s\n' "$out" | head -5; fi
+if [ "$rc" -eq 0 ]; then ok "全新项目 --staged 零违规"; else no "全新项目 --staged 零违规（实际 ${rc}）"; printf '%s\n' "$out" | head -5; fi
 out="$( cd "$P" && "$B" scripts/check-gates.sh 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "全新项目全量自查零违规"; else no "全新项目全量自查零违规（实际 $rc）"; printf '%s\n' "$out" | head -5; fi
+if [ "$rc" -eq 0 ]; then ok "全新项目全量自查零违规"; else no "全新项目全量自查零违规（实际 ${rc}）"; printf '%s\n' "$out" | head -5; fi
 
 sec "G-first: 尚无 HEAD 的首次提交也必须零违规"
 echo "== G-first: 尚无 HEAD 的首次提交也必须零违规 =="
@@ -1033,7 +1033,7 @@ P="$TMP/first"; rm -rf "$P"
 ( cd "$TMP" && "$B" "$INIT" first >/dev/null 2>&1 )
 ( cd "$P" && git add -A )
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "无 HEAD 时 --staged 通过"; else no "无 HEAD 时 --staged 通过（实际 $rc）"; printf '%s\n' "$out" | head -5; fi
+if [ "$rc" -eq 0 ]; then ok "无 HEAD 时 --staged 通过"; else no "无 HEAD 时 --staged 通过（实际 ${rc}）"; printf '%s\n' "$out" | head -5; fi
 ( cd "$P" && git -c user.email=t@t -c user.name=t commit -qm init >/dev/null 2>&1 )
 if [ "$( cd "$P" && git rev-list --count HEAD 2>/dev/null )" = "1" ]; then ok "首次提交成功（钩子也过）"; else no "首次提交成功"; fi
 
@@ -1234,7 +1234,7 @@ P="$TMP/hm1"; new_project "$P" || { echo "建项目失败"; exit 2; }
 ( cd "$P" && rm -f .githooks/pre-merge-commit )
 out="$( cd "$P" && "$B" scripts/check-gates.sh 2>&1 )"; rc=$?
 has "有缺失" "$out" "工作区缺 pre-merge-commit 时全量自查要判失败（否则 merge 不经过任何检查）"
-if [ "$rc" -eq 1 ]; then ok "缺 merge 钩子时退出码 1"; else no "缺 merge 钩子时退出码 1（实际 $rc）"; fi
+if [ "$rc" -eq 1 ]; then ok "缺 merge 钩子时退出码 1"; else no "缺 merge 钩子时退出码 1（实际 ${rc}）"; fi
 
 sec "G-revdel: 删掉裁决单也要拦"
 echo "== G-revdel: 删掉裁决单也要拦 =="
@@ -1306,11 +1306,11 @@ P="$TMP/hp1"; new_project "$P" || { echo "建项目失败"; exit 2; }
 ( cd "$P" && git config core.hooksPath .githooks/ )
 out="$( cd "$P" && "$B" scripts/check-gates.sh 2>&1 )"; rc=$?
 not "core.hooksPath 不是" "$out" "`.githooks/`（尾斜杠）是等价写法，不该提示没装钩子"
-if [ "$rc" -eq 0 ]; then ok "尾斜杠写法下全量自查通过"; else no "尾斜杠写法下全量自查通过（实际 $rc）"; fi
+if [ "$rc" -eq 0 ]; then ok "尾斜杠写法下全量自查通过"; else no "尾斜杠写法下全量自查通过（实际 ${rc}）"; fi
 ( cd "$P" && git config core.hooksPath .githooks && git rm -q --cached .githooks/pre-commit )
 out="$( cd "$P" && "$B" scripts/check-gates.sh 2>&1 )"; rc=$?
 has "有缺失" "$out" "钩子不在索引里要判失败（不只是提示）"
-if [ "$rc" -eq 1 ]; then ok "钩子缺失时退出码 1"; else no "钩子缺失时退出码 1（实际 $rc）"; fi
+if [ "$rc" -eq 1 ]; then ok "钩子缺失时退出码 1"; else no "钩子缺失时退出码 1（实际 ${rc}）"; fi
 
 sec "G-planonly: 只提交计划不该被 review 拦"
 echo "== G-planonly: 只提交计划不该被 review 拦 =="
@@ -1373,43 +1373,43 @@ run_walk_staged() { ( cd "$P" && git add -A >/dev/null 2>&1 && "$B" scripts/chec
 
 journal_text done DONE > "$J"
 out="$(run_walk_staged)"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "walkthrough: done + 字段齐全 + 结论通过 → 通过"; else no "walkthrough: done + 字段齐全 + 结论通过 → 通过（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "walkthrough: done + 字段齐全 + 结论通过 → 通过"; else no "walkthrough: done + 字段齐全 + 结论通过 → 通过（实际 ${rc}）"; dump_out "$out"; fi
 
 journal_text done DONE nosection > "$J"
 out="$(run_walk_staged)"; rc=$?
 has "缺「## 用户路径走查」" "$out" "带 walkthrough 键却缺第 12 节 → 报缺节"
-[ "$rc" -eq 1 ] && ok "缺节退出码 1" || no "缺节退出码 1（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "缺节退出码 1" || no "缺节退出码 1（实际 ${rc}）"
 
 journal_text na DONE > "$J"
 subst "$J" 's|^- \*\*不适用理由或等价替代\*\*: 无$|- **不适用理由或等价替代**:|'
 out="$(run_walk_staged)"; rc=$?
 has "不适用理由或等价替代" "$out" "walkthrough: na 但理由为空 → 报错"
-[ "$rc" -eq 1 ] && ok "na 空理由退出码 1" || no "na 空理由退出码 1（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "na 空理由退出码 1" || no "na 空理由退出码 1（实际 ${rc}）"
 
 journal_text na DONE > "$J"
 subst "$J" 's|^- \*\*不适用理由或等价替代\*\*: 无$|- **不适用理由或等价替代**: 纯文档改动，无运行时入口|'
 out="$(run_walk_staged)"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "walkthrough: na + 写明理由 → 通过"; else no "walkthrough: na + 写明理由 → 通过（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "walkthrough: na + 写明理由 → 通过"; else no "walkthrough: na + 写明理由 → 通过（实际 ${rc}）"; dump_out "$out"; fi
 
 journal_text failed DONE > "$J"
 subst "$J" 's|^- \*\*卡点\*\*: 无$|- **卡点**: 打开入口后报错，主路径走不通|'
 subst "$J" 's|^- \*\*结论\*\*: 通过$|- **结论**: 未通过|'
 out="$(run_walk_staged)"; rc=$?
 has "不许写 DONE" "$out" "walkthrough: failed + status: DONE → 拦下"
-[ "$rc" -eq 1 ] && ok "failed+DONE 退出码 1" || no "failed+DONE 退出码 1（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "failed+DONE 退出码 1" || no "failed+DONE 退出码 1（实际 ${rc}）"
 
 journal_text failed DONE_WITH_CONCERNS > "$J"
 subst "$J" 's|^- \*\*卡点\*\*: 无$|- **卡点**: 打开入口后报错，主路径走不通|'
 subst "$J" 's|^- \*\*结论\*\*: 通过$|- **结论**: 未通过|'
 out="$(run_walk_staged)"; rc=$?
 has "DONE_WITH_CONCERNS" "$out" "walkthrough: failed + status: DONE_WITH_CONCERNS → 也拦下"
-[ "$rc" -eq 1 ] && ok "failed+DONE_WITH_CONCERNS 退出码 1" || no "failed+DONE_WITH_CONCERNS 退出码 1（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "failed+DONE_WITH_CONCERNS 退出码 1" || no "failed+DONE_WITH_CONCERNS 退出码 1（实际 ${rc}）"
 
 journal_text failed BLOCKED > "$J"
 subst "$J" 's|^- \*\*卡点\*\*: 无$|- **卡点**: 打开入口后报错，主路径走不通|'
 subst "$J" 's|^- \*\*结论\*\*: 通过$|- **结论**: 未通过|'
 out="$(run_walk_staged)"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "walkthrough: failed + status: BLOCKED + 卡点/结论齐全 → 通过"; else no "walkthrough: failed + status: BLOCKED → 通过（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "walkthrough: failed + status: BLOCKED + 卡点/结论齐全 → 通过"; else no "walkthrough: failed + status: BLOCKED → 通过（实际 ${rc}）"; dump_out "$out"; fi
 
 journal_text done DONE > "$J"
 subst "$J" 's|^- \*\*证据\*\*:.*$|- **证据**:|'
@@ -1420,11 +1420,11 @@ journal_text bad DONE > "$J"
 out="$(run_walk_staged)"; rc=$?
 has "取值不对" "$out" "walkthrough 坏值 → 报值域错误"
 has "walkthrough: done" "$out" "坏值提示正确写法"
-[ "$rc" -eq 1 ] && ok "坏值退出码 1" || no "坏值退出码 1（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "坏值退出码 1" || no "坏值退出码 1（实际 ${rc}）"
 
 journal_text "" "" > "$J"
 out="$(run_walk_staged)"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "walkthrough 留空 + status 留空（未收尾）→ 不查收尾字段"; else no "walkthrough 留空 + status 留空 → 通过（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "walkthrough 留空 + status 留空（未收尾）→ 不查收尾字段"; else no "walkthrough 留空 + status 留空 → 通过（实际 ${rc}）"; dump_out "$out"; fi
 
 journal_text "" DONE > "$J"
 out="$(run_walk_staged)"; rc=$?
@@ -1454,13 +1454,13 @@ out="$(run_walk_staged)"; rc=$?
 has "「执行者」为空" "$out" "walkthrough: done 保留 <...> 执行者占位符 → 报错"
 has "「步骤与结果」为空" "$out" "walkthrough: done 保留 <...> 步骤占位符 → 报错"
 has "「证据」为空" "$out" "walkthrough: done 保留 <...> 证据占位符 → 报错"
-[ "$rc" -eq 1 ] && ok "done 占位符被拦退出码 1" || no "done 占位符被拦退出码 1（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "done 占位符被拦退出码 1" || no "done 占位符被拦退出码 1（实际 ${rc}）"
 
 journal_text na DONE > "$J"
 subst "$J" 's|^- \*\*不适用理由或等价替代\*\*:.*$|- **不适用理由或等价替代**: <无 / 理由 / CLI 或 API 等价命令>|'
 out="$(run_walk_staged)"; rc=$?
 has "「不适用理由或等价替代」为空" "$out" "walkthrough: na 保留 <...> 理由占位符 → 报错"
-[ "$rc" -eq 1 ] && ok "na 占位符被拦退出码 1" || no "na 占位符被拦退出码 1（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "na 占位符被拦退出码 1" || no "na 占位符被拦退出码 1（实际 ${rc}）"
 
 # 字段查找限定在「## 用户路径走查」节内：删掉证据行，在别的节写同名标签不能顶替
 journal_text done DONE > "$J"
@@ -1468,7 +1468,7 @@ subst "$J" '/^- \*\*证据\*\*:.*$/d'
 awk '/^## 遇到的问题$/ { print; print "- **证据**: fake"; next } { print }' "$J" > "$J.tmp" && mv "$J.tmp" "$J"
 out="$(run_walk_staged)"; rc=$?
 has "「证据」为空" "$out" "走查节删掉证据行 + 其他节同名标签 → 仍报错"
-[ "$rc" -eq 1 ] && ok "跨节同名标签被拦退出码 1" || no "跨节同名标签被拦退出码 1（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "跨节同名标签被拦退出码 1" || no "跨节同名标签被拦退出码 1（实际 ${rc}）"
 
 journal_text failed BLOCKED > "$J"
 subst "$J" 's|^- \*\*结论\*\*: 通过$|- **结论**: 未通过|'
@@ -1483,16 +1483,16 @@ J="$P/tasks/2026-01-15-old/journal.md"
 journal_text "" DONE legacy > "$J"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$(run_staged "$P")"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "旧格式 journal --staged 零违规"; else no "旧格式 journal --staged 零违规（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "旧格式 journal --staged 零违规"; else no "旧格式 journal --staged 零违规（实际 ${rc}）"; dump_out "$out"; fi
 not "用户路径走查" "$out" "旧格式 --staged 不要求第 12 节"
 out="$( cd "$P" && "$B" scripts/check-gates.sh 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "旧格式 journal 全量自查零违规"; else no "旧格式 journal 全量自查零违规（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "旧格式 journal 全量自查零违规"; else no "旧格式 journal 全量自查零违规（实际 ${rc}）"; dump_out "$out"; fi
 not "用户路径走查" "$out" "旧格式全量自查不要求第 12 节"
 # 旧任务改一下文件：--staged 仍不因缺第 12 节报错
 printf '\n- 旧任务改一行\n' >> "$J"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$(run_staged "$P")"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "旧任务改动后 --staged 仍零违规"; else no "旧任务改动后 --staged 仍零违规（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "旧任务改动后 --staged 仍零违规"; else no "旧任务改动后 --staged 仍零违规（实际 ${rc}）"; dump_out "$out"; fi
 not "用户路径走查" "$out" "旧任务改动后不因缺走查节报错"
 
 sec "G-tpl: 模板拷出来必须能过闸门（模板与判定器不许分叉）"
@@ -1679,17 +1679,17 @@ local_sha="$( cd "$P" && git rev-parse HEAD )"
 out="$( cd "$P" && printf 'refs/heads/main %s refs/heads/main 0000000000000000000000000000000000000000\n' "$local_sha" | sh "$hook" 2>&1 )"
 has "推送被拦下" "$out" "有违规时拒绝推送"
 ( cd "$P" && printf 'refs/heads/main %s refs/heads/main 0000000000000000000000000000000000000000\n' "$local_sha" | sh "$hook" >/dev/null 2>&1 ); rc=$?
-[ "$rc" -ne 0 ] && ok "拒绝推送的退出码非零（实际 $rc）" || no "有违规时退出码是 0，推送会成功"
+[ "$rc" -ne 0 ] && ok "拒绝推送的退出码非零（实际 ${rc}）" || no "有违规时退出码是 0，推送会成功"
 # 删远端分支：local sha 全零，没有内容可查
 out="$( cd "$P" && printf 'refs/heads/gone 0000000000000000000000000000000000000000 refs/heads/gone %s\n' "$local_sha" | sh "$hook" 2>&1 )"
 ( cd "$P" && printf 'refs/heads/gone 0000000000000000000000000000000000000000 refs/heads/gone %s\n' "$local_sha" | sh "$hook" >/dev/null 2>&1 ); rc=$?
-[ "$rc" -eq 0 ] && ok "删除远端分支时不做检查" || no "删除远端分支被拦下了（退出码 $rc）"
+[ "$rc" -eq 0 ] && ok "删除远端分支时不做检查" || no "删除远端分支被拦下了（退出码 ${rc}）"
 # 清掉违规后放行
 printf 'const x = 1;\n' > "$P/src/app.js"
 wip_commit "$P"
 out="$( cd "$P" && printf 'refs/heads/main %s refs/heads/main 0000000000000000000000000000000000000000\n' "$local_sha" | sh "$hook" 2>&1 )"
 ( cd "$P" && printf 'refs/heads/main %s refs/heads/main 0000000000000000000000000000000000000000\n' "$local_sha" | sh "$hook" >/dev/null 2>&1 ); rc=$?
-[ "$rc" -eq 0 ] && ok "干净时放行推送" || no "干净时仍被拦下（退出码 $rc）"
+[ "$rc" -eq 0 ] && ok "干净时放行推送" || no "干净时仍被拦下（退出码 ${rc}）"
 # 手工运行（没有 stdin）也要检查，否则行为依赖调用方式
 printf 'const y = 1; // [DEBUG-y]\n' > "$P/src/app.js"
 wip_commit "$P"
@@ -1697,7 +1697,7 @@ out="$( cd "$P" && sh "$hook" < /dev/null 2>&1 )"
 has "推送被拦下" "$out" "手工运行（无 stdin）也会查"
 # 钩子被 git 调用时才传 ref：这里确认文件本身可执行（Windows 上 git add 记 100644 会让 clone 后静默跳过）
 modes="$( cd "$P" && git ls-files -s .githooks/pre-push | cut -d" " -f1 )"
-[ "$modes" = "100755" ] && ok "pre-push 在索引里是可执行文件（100755）" || no "pre-push 在索引里的模式是 $modes，clone 后会被静默跳过"
+[ "$modes" = "100755" ] && ok "pre-push 在索引里是可执行文件（100755）" || no "pre-push 在索引里的模式是 ${modes}，clone 后会被静默跳过"
 
 sec "G-abnormal: worker 非超时非零退出即使有输出也算异常"
 echo "== G-abnormal: worker 非超时非零退出即使有输出也算异常 =="
@@ -1716,7 +1716,7 @@ chmod +x "$P/scripts/check-gates.sh"
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
 has "检查项 gate_b 异常退出（退出码 7）" "$out" "worker return 7 且输出非空 → 报异常退出"
 has "normal progress line" "$out" "异常 worker 的已有输出仍打印"
-[ "$rc" -eq 1 ] && ok "异常退出被拦（rc=1）" || no "异常退出被拦（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "异常退出被拦（rc=1）" || no "异常退出被拦（实际 ${rc}）"
 
 sec "G-arch-incr: 增量架构检查覆盖 MODULE_ROOT 外的声明路径与工作区删除"
 echo "== G-arch-incr: 增量架构检查覆盖 MODULE_ROOT 外的声明路径与工作区删除 =="
@@ -1736,14 +1736,14 @@ cat > "$P/docs/architecture.md" <<'MD'
 MD
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "arch-incr 基线建立" || { no "arch-incr 基线建立（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "arch-incr 基线建立" || { no "arch-incr 基线建立（实际 ${rc}）"; dump_out "$out"; }
 wip_commit "$P"
 # 删除 MODULE_ROOT 外、模块表声明的路径
 ( cd "$P" && git rm -q lib/tool.js ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
 has "重跑 architecture" "$out" "删除 MODULE_ROOT 外已声明路径触发 architecture 重跑"
 has "声明了模块「lib/tool.js」" "$out" "删除 MODULE_ROOT 外已声明路径在增量模式被拦"
-[ "$rc" -eq 1 ] && ok "删除 lib/tool.js 增量被拦（rc=1）" || no "删除 lib/tool.js 增量被拦（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "删除 lib/tool.js 增量被拦（rc=1）" || no "删除 lib/tool.js 增量被拦（实际 ${rc}）"
 ( cd "$P" && git reset -q HEAD -- lib/tool.js && git checkout -- lib/tool.js ) >/dev/null 2>&1
 # 工作区未暂存删除也触发（check_architecture 规则 1 读工作区存在性）
 printf 'module.exports = 2;\n' > "$P/src/core/a.js"
@@ -1752,7 +1752,7 @@ rm -f "$P/lib/tool.js"
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
 has "重跑 architecture" "$out" "工作区未暂存删除已声明路径触发 architecture 重跑"
 has "声明了模块「lib/tool.js」" "$out" "工作区未暂存删除已声明路径在增量模式被拦"
-[ "$rc" -eq 1 ] && ok "工作区删除 lib/tool.js 增量被拦（rc=1）" || no "工作区删除 lib/tool.js 增量被拦（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "工作区删除 lib/tool.js 增量被拦（rc=1）" || no "工作区删除 lib/tool.js 增量被拦（实际 ${rc}）"
 ( cd "$P" && git checkout -- lib/tool.js && git reset -q HEAD -- src/core/a.js && git checkout -- src/core/a.js ) >/dev/null 2>&1
 
 sec "G-r100: 纯重命名跳过 task_files 只放行归档"
@@ -1764,13 +1764,13 @@ wip_commit "$P"
 mkdir -p "$P/tasks/2026-02-02-evil"
 ( cd "$P" && git mv notes.md tasks/2026-02-02-evil/evil.md ) >/dev/null 2>&1
 st="$( cd "$P" && git -c core.quotepath=false diff --cached --name-status -M | head -1 )"
-case "$st" in R100*) ok "前置：git mv 外部文件成任务目录未知文件名是 R100" ;; *) no "前置：重命名状态不是 R100（实际 $st）" ;; esac
+case "$st" in R100*) ok "前置：git mv 外部文件成任务目录未知文件名是 R100" ;; *) no "前置：重命名状态不是 R100（实际 ${st}）" ;; esac
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
 has "不认识的任务文件名" "$out" "外部文件 R100 移入任务目录未知文件名被拦（--staged）"
-[ "$rc" -eq 1 ] && ok "R100 移入任务目录 --staged 被拦（rc=1）" || no "R100 移入任务目录 --staged 被拦（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "R100 移入任务目录 --staged 被拦（rc=1）" || no "R100 移入任务目录 --staged 被拦（实际 ${rc}）"
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
 has "不认识的任务文件名" "$out" "外部文件 R100 移入任务目录未知文件名被拦（增量）"
-[ "$rc" -eq 1 ] && ok "R100 移入任务目录增量被拦（rc=1）" || no "R100 移入任务目录增量被拦（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "R100 移入任务目录增量被拦（rc=1）" || no "R100 移入任务目录增量被拦（实际 ${rc}）"
 
 P="$TMP/r100-arch"; new_project "$P" || { echo "建项目失败"; exit 2; }
 mkdir -p "$P/tasks/2026-02-03-old"
@@ -1780,7 +1780,7 @@ wip_commit "$P"
 mkdir -p "$P/tasks/_archive"
 ( cd "$P" && git mv tasks/2026-02-03-old tasks/_archive/ ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "归档纯重命名 R100 仍放行（增量）" || { no "归档纯重命名 R100 仍放行（增量，实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "归档纯重命名 R100 仍放行（增量）" || { no "归档纯重命名 R100 仍放行（增量，实际 ${rc}）"; dump_out "$out"; }
 
 sec "G-incr-basic: 增量只跑受本次改动影响的检查（违规仍拦）"
 echo "== G-incr-basic: 增量只跑受本次改动影响的检查（违规仍拦） =="
@@ -1801,7 +1801,7 @@ cat > "$P/docs/architecture.md" <<'MD'
 MD
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "首次增量（无缓存）退回全量建立基线并通过"; else no "首次增量建立基线（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "首次增量（无缓存）退回全量建立基线并通过"; else no "首次增量建立基线（实际 ${rc}）"; dump_out "$out"; fi
 has "退回全量" "$out" "无缓存时输出说明退回全量"
 has "闸门耗时" "$out" "输出含耗时表"
 has "skipped" "$out" "耗时表把不跑的项标成 skipped"
@@ -1810,7 +1810,7 @@ wip_commit "$P"
 printf 'module.exports = 2;\n' > "$P/src/core/a.js"
 ( cd "$P" && git add src/core/a.js ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "缓存有效时改一个源文件增量通过"; else no "改一个源文件增量通过（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "缓存有效时改一个源文件增量通过"; else no "改一个源文件增量通过（实际 ${rc}）"; dump_out "$out"; fi
 has "增量模式：基线树" "$out" "增量输出打印基线与改动数"
 has "重跑 gate_b" "$out" "改动源文件触发 gate_b"
 has "重跑 debt" "$out" "改动源文件触发 debt"
@@ -1823,7 +1823,7 @@ wip_commit "$P"
 printf 'module.exports = 3; // [DEBUG-inc]\n' > "$P/src/core/a.js"
 ( cd "$P" && git add src/core/a.js ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 1 ]; then ok "增量模式改动文件里的 [DEBUG-] 仍被拦（rc=1）"; else no "增量模式 DEBUG 拦截（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 1 ]; then ok "增量模式改动文件里的 [DEBUG-] 仍被拦（rc=1）"; else no "增量模式 DEBUG 拦截（实际 ${rc}）"; dump_out "$out"; fi
 has "重跑 gate_b" "$out" "增量扫描本次改动路径"
 has "DEBUG-inc" "$out" "报出本次改动文件里的调试残留"
 incr_reset_file "$P" src/core/a.js
@@ -1831,7 +1831,7 @@ incr_reset_file "$P" src/core/a.js
 printf '\n参见 \140docs/nowhere.md\140\n' >> "$P/README.md"
 ( cd "$P" && git add README.md ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 1 ]; then ok "改文档断链在增量模式仍被拦（rc=1）"; else no "增量模式断链拦截（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 1 ]; then ok "改文档断链在增量模式仍被拦（rc=1）"; else no "增量模式断链拦截（实际 ${rc}）"; dump_out "$out"; fi
 has "重跑 links" "$out" "活文档变化触发 links 重跑"
 has "docs/nowhere.md" "$out" "报出断链目标"
 incr_reset_file "$P" README.md
@@ -1840,7 +1840,7 @@ mkdir -p "$P/src/newmod"
 printf 'module.exports = 9;\n' > "$P/src/newmod/b.js"
 ( cd "$P" && git add src/newmod/b.js ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 1 ]; then ok "新增未声明模块目录在增量模式仍被架构检查拦（rc=1）"; else no "增量模式架构检查拦截（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 1 ]; then ok "新增未声明模块目录在增量模式仍被架构检查拦（rc=1）"; else no "增量模式架构检查拦截（实际 ${rc}）"; dump_out "$out"; fi
 has "重跑 architecture" "$out" "模块根新增文件触发 architecture 重跑"
 has "src/newmod" "$out" "报出未声明模块目录"
 ( cd "$P" && git reset -q HEAD -- src/newmod/b.js >/dev/null 2>&1 ); rm -rf "$P/src/newmod"
@@ -1850,12 +1850,12 @@ mkdir -p "$P/tasks/2026-04-01-t2"
 plan_text T2 | sed 's|src/a\.sh|src/core/a.js|g' > "$P/tasks/2026-04-01-t2/plan.md"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "提交 T2 计划（无代码改动）通过" || { no "提交 T2 计划通过（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "提交 T2 计划（无代码改动）通过" || { no "提交 T2 计划通过（实际 ${rc}）"; dump_out "$out"; }
 wip_commit "$P"
 printf 'module.exports = 4;\n' > "$P/src/core/a.js"
 ( cd "$P" && git add src/core/a.js ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 1 ]; then ok "T2 计划后改相关代码在增量模式仍被 review_by_scope 拦（rc=1）"; else no "T2 scope 增量拦截（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 1 ]; then ok "T2 计划后改相关代码在增量模式仍被 review_by_scope 拦（rc=1）"; else no "T2 scope 增量拦截（实际 ${rc}）"; dump_out "$out"; fi
 has "2026-04-01-t2" "$out" "报出缺裁决单的 T2 任务"
 has "还没有非空的 review.md" "$out" "报出缺 review 的原因"
 
@@ -1868,7 +1868,7 @@ printf '# ref\n' > "$P/docs/ref.md"
 printf '\n参见 \140docs/ref.md\140\n' >> "$P/README.md"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "建立初始缓存基线" || { no "建立初始缓存基线（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "建立初始缓存基线" || { no "建立初始缓存基线（实际 ${rc}）"; dump_out "$out"; }
 wip_commit "$P"
 MAIN_BR="$( cd "$P" && git rev-parse --abbrev-ref HEAD )"
 
@@ -1902,7 +1902,7 @@ incr_rebuild_base_i
 # 删除被文档引用的文件 → links 重跑并报断链
 ( cd "$P" && git rm -q docs/ref.md ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 1 ]; then ok "删除被引用文件后增量模式报断链（rc=1）"; else no "删除被引用文件报断链（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 1 ]; then ok "删除被引用文件后增量模式报断链（rc=1）"; else no "删除被引用文件报断链（实际 ${rc}）"; dump_out "$out"; fi
 has "重跑 links" "$out" "删除文件触发 links 重跑"
 has "docs/ref.md" "$out" "报出缺失的被引用文件"
 ( cd "$P" && git reset -q HEAD -- docs/ref.md >/dev/null 2>&1 && git checkout -- docs/ref.md >/dev/null 2>&1 )
@@ -1910,7 +1910,7 @@ has "docs/ref.md" "$out" "报出缺失的被引用文件"
 # 重命名被引用文件 → links 重跑
 ( cd "$P" && git mv docs/ref.md docs/renamed.md ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 1 ]; then ok "重命名被引用文件后增量模式报断链（rc=1）"; else no "重命名被引用文件报断链（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 1 ]; then ok "重命名被引用文件后增量模式报断链（rc=1）"; else no "重命名被引用文件报断链（实际 ${rc}）"; dump_out "$out"; fi
 has "重跑 links" "$out" "重命名触发 links 重跑"
 ( cd "$P" && git reset -q HEAD -- docs/ref.md docs/renamed.md >/dev/null 2>&1 && git checkout -- docs/ref.md >/dev/null 2>&1 ); rm -f "$P/docs/renamed.md"
 
@@ -1920,7 +1920,7 @@ printf 'y\n' > "$P/src/x.js"
 ( cd "$P" && git add src/x.js ) >/dev/null 2>&1
 printf 'garbage\n' > "$P/.git/gate-cache/meta"
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "缓存 meta 损坏后退回全量并正常通过"; else no "缓存 meta 损坏后退回全量（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "缓存 meta 损坏后退回全量并正常通过"; else no "缓存 meta 损坏后退回全量（实际 ${rc}）"; dump_out "$out"; fi
 has "退回全量" "$out" "meta 损坏说明退回全量"
 has "缓存元数据损坏" "$out" "报出缓存元数据损坏"
 wip_commit "$P"
@@ -1930,7 +1930,7 @@ printf 'y2\n' > "$P/src/x.js"
 ( cd "$P" && git add src/x.js ) >/dev/null 2>&1
 printf 'bad scope\n' > "$P/.git/gate-cache/scope.cache"
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "scope.cache 损坏时重建范围表并通过"; else no "scope.cache 损坏重建（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "scope.cache 损坏时重建范围表并通过"; else no "scope.cache 损坏重建（实际 ${rc}）"; dump_out "$out"; fi
 has "重跑 review_by_scope（范围缓存缺失或损坏" "$out" "scope 缓存损坏触发完整重建"
 wip_commit "$P"
 
@@ -1939,7 +1939,7 @@ printf 'y3\n' > "$P/src/x.js"
 ( cd "$P" && git add src/x.js ) >/dev/null 2>&1
 printf 'bad scale\n' > "$P/.git/gate-cache/scale.cache"
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "scale.cache 损坏时精确计算并通过"; else no "scale.cache 损坏精确计算（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "scale.cache 损坏时精确计算并通过"; else no "scale.cache 损坏精确计算（实际 ${rc}）"; dump_out "$out"; fi
 has "重跑 scale（规模缓存缺失或损坏" "$out" "scale 缓存损坏触发精算"
 wip_commit "$P"
 
@@ -1948,19 +1948,19 @@ meta_before="$(cat "$P/.git/gate-cache/meta")"
 printf 'y4; // [DEBUG-base]\n' > "$P/src/x.js"
 ( cd "$P" && git add src/x.js ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-if [ "$rc" -eq 1 ]; then ok "带违规的增量仍被拦（rc=1）"; else no "带违规增量拦截（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 1 ]; then ok "带违规的增量仍被拦（rc=1）"; else no "带违规增量拦截（实际 ${rc}）"; dump_out "$out"; fi
 [ "$(cat "$P/.git/gate-cache/meta")" = "$meta_before" ] && ok "失败不更新 baseline_tree 缓存" || no "失败却更新了缓存"
 printf 'y5\n' > "$P/src/x.js"
 ( cd "$P" && git add src/x.js ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "失败修正后增量通过" || { no "失败修正后增量通过（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "失败修正后增量通过" || { no "失败修正后增量通过（实际 ${rc}）"; dump_out "$out"; }
 wip_commit "$P"
 
 # .gitignore / .gitattributes 变更触发 gate_b/debt/links/architecture
 printf 'ignored/\n' >> "$P/.gitignore"
 ( cd "$P" && git add .gitignore ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok ".gitignore 变更后增量通过" || { no ".gitignore 变更后增量通过（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok ".gitignore 变更后增量通过" || { no ".gitignore 变更后增量通过（实际 ${rc}）"; dump_out "$out"; }
 has "重跑 gate_b（.gitignore/.gitattributes" "$out" ".gitignore 变更触发 gate_b 重跑"
 has "重跑 debt（.gitignore/.gitattributes" "$out" ".gitignore 变更触发 debt 重跑"
 has "重跑 links（.gitignore/.gitattributes" "$out" ".gitignore 变更触发 links 重跑"
@@ -1992,7 +1992,7 @@ rm -f "$MARK"
 t0=$SECONDS
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
 dt=$((SECONDS - t0))
-if [ "$rc" -eq 3 ]; then ok "单项超时退出码 3"; else no "单项超时退出码 3（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 3 ]; then ok "单项超时退出码 3"; else no "单项超时退出码 3（实际 ${rc}）"; dump_out "$out"; fi
 has "检查超时" "$out" "超时输出含检查超时"
 has "gate_b" "$out" "超时输出指明哪一项"
 has "上限 1s" "$out" "超时输出含上限"
@@ -2001,7 +2001,7 @@ has "gate.conf: limit.gate_b" "$out" "超时输出含配置来源"
 if [ -f "$MARK" ]; then
     pid="$(cat "$MARK")"
     sleep 0.3
-    if kill -0 "$pid" 2>/dev/null; then no "超时后后台子进程仍存活（PID $pid）"; kill -9 "$pid" 2>/dev/null; else ok "超时后整个进程组的后台子进程已清理"; fi
+    if kill -0 "$pid" 2>/dev/null; then no "超时后后台子进程仍存活（PID ${pid}）"; kill -9 "$pid" 2>/dev/null; else ok "超时后整个进程组的后台子进程已清理"; fi
 else
     no "注入的后台子进程没写出 PID（注入没执行？）"
 fi
@@ -2013,14 +2013,14 @@ rm -f "$MARK"
 t0=$SECONDS
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
 dt=$((SECONDS - t0))
-if [ "$rc" -eq 3 ]; then ok "总预算耗尽退出码 3"; else no "总预算耗尽退出码 3（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 3 ]; then ok "总预算耗尽退出码 3"; else no "总预算耗尽退出码 3（实际 ${rc}）"; dump_out "$out"; fi
 has "总预算" "$out" "总预算超时输出说明总预算"
 has "limit.total" "$out" "总预算超时输出含配置来源"
 [ "$dt" -le 10 ] && ok "总预算按预算附近停止（${dt}s）" || no "总预算停止过慢（${dt}s）"
 if [ -f "$MARK" ]; then
     pid="$(cat "$MARK")"
     sleep 0.3
-    if kill -0 "$pid" 2>/dev/null; then no "总预算超时后后台子进程仍存活（PID $pid）"; kill -9 "$pid" 2>/dev/null; else ok "总预算超时后进程组后台子进程已清理"; fi
+    if kill -0 "$pid" 2>/dev/null; then no "总预算超时后后台子进程仍存活（PID ${pid}）"; kill -9 "$pid" 2>/dev/null; else ok "总预算超时后进程组后台子进程已清理"; fi
 else
     no "总预算用例的后台子进程没写出 PID"
 fi
@@ -2030,7 +2030,7 @@ for bad in 'limit.gate_b=0' 'limit.gate_b=abc' 'limit.nope=5' $'limit.gate_b=1\n
     printf '%s\n' "$bad" > "$P/gate.conf"
     ( cd "$P" && git add gate.conf ) >/dev/null 2>&1
     out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-    if [ "$rc" -eq 2 ]; then ok "非法配置 exit 2（$(printf '%s' "$bad" | tr '\n' ' ')）"; else no "非法配置应 exit 2（实际 $rc）：$(printf '%s' "$bad" | tr '\n' ' ')"; fi
+    if [ "$rc" -eq 2 ]; then ok "非法配置 exit 2（$(printf '%s' "$bad" | tr '\n' ' ')）"; else no "非法配置应 exit 2（实际 ${rc}）：$(printf '%s' "$bad" | tr '\n' ' ')"; fi
     has "配置错误" "$out" "非法配置输出含配置错误"
 done
 
@@ -2040,7 +2040,7 @@ seed_sensitive_task "$P" scripts/check-gates.sh gate.conf
 ( cd "$P" && git add -A && git rm -q --cached gate.conf >/dev/null 2>&1 || true ) >/dev/null 2>&1
 rm -f "$P/gate.conf"
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "删除 gate.conf 后用内置默认正常通过"; else no "删除 gate.conf 后通过（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "删除 gate.conf 后用内置默认正常通过"; else no "删除 gate.conf 后通过（实际 ${rc}）"; dump_out "$out"; fi
 has "prepare" "$out" "无 gate.conf 耗时表仍列出检查项"
 has "/ 60s" "$out" "无 gate.conf 时 prepare 使用内置默认 60s"
 
@@ -2057,7 +2057,7 @@ printf 'limit.prepare=1\nlimit.total=60\n' > "$P/gate.conf"
 t0=$SECONDS
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
 dt=$((SECONDS - t0))
-if [ "$rc" -eq 3 ]; then ok "prepare 超时退出码 3"; else no "prepare 超时退出码 3（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 3 ]; then ok "prepare 超时退出码 3"; else no "prepare 超时退出码 3（实际 ${rc}）"; dump_out "$out"; fi
 has "检查超时" "$out" "prepare 超时输出含检查超时"
 has "prepare" "$out" "prepare 超时输出指明 prepare"
 has "上限 1s" "$out" "prepare 超时输出含上限"
@@ -2081,7 +2081,7 @@ chmod +x "$P/scripts/check-gates.sh"
 printf 'limit.debt=1\nlimit.total=60\n' > "$P/gate.conf"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-if [ "$rc" -eq 3 ]; then ok "违规+超时同时发生退出码 3"; else no "违规+超时同时发生退出码 3（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 3 ]; then ok "违规+超时同时发生退出码 3"; else no "违规+超时同时发生退出码 3（实际 ${rc}）"; dump_out "$out"; fi
 has "注入违规行" "$out" "违规+超时同时发生仍列出违规内容"
 has "闸门检查失败" "$out" "违规+超时同时发生列出失败汇总"
 has "检查超时" "$out" "违规+超时同时发生列出超时"
@@ -2094,16 +2094,16 @@ P="$TMP/conf-index"; new_project "$P" || { echo "建项目失败"; exit 2; }
 # 工作区改成非法，索引仍是合法默认：--staged 应通过，全量应 exit 2
 printf 'limit.gate_b=0\n' > "$P/gate.conf"
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "--staged 读索引 gate.conf（未暂存配置改动不生效）"; else no "--staged 应读索引 gate.conf（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "--staged 读索引 gate.conf（未暂存配置改动不生效）"; else no "--staged 应读索引 gate.conf（实际 ${rc}）"; dump_out "$out"; fi
 not "配置错误" "$out" "--staged 不读工作区的非法配置"
 out="$( cd "$P" && "$B" scripts/check-gates.sh 2>&1 )"; rc=$?
-if [ "$rc" -eq 2 ]; then ok "全量自查读工作区 gate.conf（非法值 exit 2）"; else no "全量应读工作区 gate.conf（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 2 ]; then ok "全量自查读工作区 gate.conf（非法值 exit 2）"; else no "全量应读工作区 gate.conf（实际 ${rc}）"; dump_out "$out"; fi
 has "配置错误" "$out" "全量报告配置错误"
 # 暂存非法配置、工作区改回合法：--staged 仍读索引，应 exit 2
 ( cd "$P" && git add gate.conf ) >/dev/null 2>&1
 printf 'limit.gate_b=30\n' > "$P/gate.conf"
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-if [ "$rc" -eq 2 ]; then ok "--staged 读已暂存的非法 gate.conf（exit 2）"; else no "--staged 应读已暂存非法配置（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 2 ]; then ok "--staged 读已暂存的非法 gate.conf（exit 2）"; else no "--staged 应读已暂存非法配置（实际 ${rc}）"; dump_out "$out"; fi
 has "配置错误" "$out" "--staged 报告已暂存配置错误"
 
 sec "G-scale-up: 规模上界递增到 4 时精确复核"
@@ -2115,7 +2115,7 @@ wip_commit "$P"                    # 先让 plan.md 进历史，规模缓存才�
 printf 'echo 1\n' > "$P/src/a.sh"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "scale-up 基线建立" || { no "scale-up 基线建立（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "scale-up 基线建立" || { no "scale-up 基线建立（实际 ${rc}）"; dump_out "$out"; }
 wip_commit "$P"
 i=1
 while [ "$i" -le 3 ]; do
@@ -2123,10 +2123,10 @@ while [ "$i" -le 3 ]; do
     ( cd "$P" && git add src/a.sh ) >/dev/null 2>&1
     out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
     if [ "$i" -lt 3 ]; then
-        [ "$rc" -eq 0 ] && ok "第 $i 次修改仅累加上界通过" || { no "第 $i 次修改应通过（实际 $rc）"; dump_out "$out"; }
+        [ "$rc" -eq 0 ] && ok "第 $i 次修改仅累加上界通过" || { no "第 $i 次修改应通过（实际 ${rc}）"; dump_out "$out"; }
         has "增量缓存上界 < 4" "$out" "上界 < 4 时跳过 scale 并记录原因"
     else
-        [ "$rc" -eq 0 ] && ok "上界到 4 精确复核后通过" || { no "上界到 4 精确复核后通过（实际 $rc）"; dump_out "$out"; }
+        [ "$rc" -eq 0 ] && ok "上界到 4 精确复核后通过" || { no "上界到 4 精确复核后通过（实际 ${rc}）"; dump_out "$out"; }
         has "累计上界达到 4，精确复核" "$out" "上界到 4 触发精确复核"
         has "重跑 scale（累计上界达到 4" "$out" "输出精确复核原因"
     fi
@@ -2142,13 +2142,13 @@ plan_text T1 > "$P/tasks/2026-06-01-t1/plan.md"
 printf 'echo 1\n' > "$P/src/a.sh"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "scope-dirty 基线建立" || { no "scope-dirty 基线建立（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "scope-dirty 基线建立" || { no "scope-dirty 基线建立（实际 ${rc}）"; dump_out "$out"; }
 wip_commit "$P"
 printf 'echo 2\n' > "$P/src/a.sh"
 ( cd "$P" && git add src/a.sh ) >/dev/null 2>&1
 printf 'dirty\n' > "$P/tasks/2026-06-01-t1/scratch.md"
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "任务子树变脏时范围表重建后通过" || { no "任务子树变脏时范围表重建（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "任务子树变脏时范围表重建后通过" || { no "任务子树变脏时范围表重建（实际 ${rc}）"; dump_out "$out"; }
 has "重跑 review_by_scope（任务子树或工作区 tasks 变化，重建范围表）" "$out" "任务子树变脏触发范围表重建"
 
 sec "G-timeout-warn: 80% 提示且不自动改 gate.conf"
@@ -2166,7 +2166,7 @@ cp "$P/gate.conf" "$TMP/warn-gate.before"
 seed_sensitive_task "$P" scripts/check-gates.sh gate.conf
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "达到 80% 但未超时仍返回 0"; else no "80% 用例未超时应返回 0（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "达到 80% 但未超时仍返回 0"; else no "80% 用例未超时应返回 0（实际 ${rc}）"; dump_out "$out"; fi
 has "已达 80%" "$out" "输出 80% 提示"
 has "上限 6s" "$out" "输出配置里的上限（6s）"
 cmp -s "$P/gate.conf" "$TMP/warn-gate.before" && ok "80% 提示后 gate.conf 未被改写" || no "gate.conf 被自动改写"
@@ -2179,16 +2179,16 @@ mkdir -p "$P/src"
 printf 'a = 1;\n' > "$P/src/a.js"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged --incremental 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "merge-full 基线增量建立" || { no "merge-full 基线建立（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "merge-full 基线增量建立" || { no "merge-full 基线建立（实际 ${rc}）"; dump_out "$out"; }
 wip_commit "$P"
 printf 'a = 2;\n' > "$P/src/a.js"
 ( cd "$P" && git add src/a.js ) >/dev/null 2>&1
 out="$( cd "$P" && sh .githooks/pre-commit 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "pre-commit 默认走增量并通过" || { no "pre-commit 默认增量（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "pre-commit 默认走增量并通过" || { no "pre-commit 默认增量（实际 ${rc}）"; dump_out "$out"; }
 has "运行模式：--staged --incremental" "$out" "pre-commit 默认传 --staged --incremental"
 has "跳过 links" "$out" "pre-commit 增量跳过未改项"
 out="$( cd "$P" && sh .githooks/pre-merge-commit 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "pre-merge-commit 走全量并通过" || { no "pre-merge-commit 全量（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "pre-merge-commit 走全量并通过" || { no "pre-merge-commit 全量（实际 ${rc}）"; dump_out "$out"; }
 has "运行模式：--staged（全量）" "$out" "pre-merge-commit 调用 pre-commit --full 走全量 staged"
 not "运行模式：--staged --incremental" "$out" "pre-merge 不走增量"
 not "跳过 links" "$out" "pre-merge 全量检查 links（不跳过）"
@@ -2197,7 +2197,7 @@ not "跳过 doc_counts" "$out" "pre-merge 全量检查 doc_counts（不跳过）
 # 缓存存在时 pre-push 仍全量检查工作区（未改动文件里的违规也抓）
 printf 'const bad = 1; // [DEBUG-push]\n' > "$P/src/a.js"
 out="$( cd "$P" && sh .githooks/pre-push < /dev/null 2>&1 )"; rc=$?
-if [ "$rc" -ne 0 ]; then ok "pre-push 全量抓到未改动文件（未暂存）里的违规"; else no "pre-push 应拦截（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -ne 0 ]; then ok "pre-push 全量抓到未改动文件（未暂存）里的违规"; else no "pre-push 应拦截（实际 ${rc}）"; dump_out "$out"; fi
 has "运行模式：全量自查" "$out" "pre-push 走全量工作区模式"
 has "DEBUG-push" "$out" "pre-push 报出工作区违规"
 not "增量模式" "$out" "pre-push 不走增量"
@@ -2214,7 +2214,7 @@ if ( cd "$CJ" && "$B" "$INIT" cjk-proj >/dev/null 2>&1 ); then
     ok "在中文+空格目录里生成项目"
     CJP="$CJ/cjk-proj"
     out="$( cd "$CJP" && "$B" scripts/check-gates.sh 2>&1 )"; rc=$?
-    if [ "$rc" -eq 0 ]; then ok "该路径下闸门能跑"; else no "该路径下闸门能跑（退出码 $rc）"; dump_out "$out"; fi
+    if [ "$rc" -eq 0 ]; then ok "该路径下闸门能跑"; else no "该路径下闸门能跑（退出码 ${rc}）"; dump_out "$out"; fi
     # 钩子是文档里的下一步（git add . && git commit）：第一次提交就要能过，
     # 而且是在这个路径下通过 core.hooksPath 起的子进程跑。
     if ( cd "$CJP" && git add -A >/dev/null 2>&1 &&
@@ -2611,7 +2611,7 @@ echo "== T-new: T2 新格式基线（plan + review + journal）通过 =="
 P="$TMP/tnew"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_t2 "$P"
 out="$(run_full "$P")"; rc=$?
-if [ "$rc" -eq 0 ]; then ok "T2 新格式基线通过"; else no "T2 新格式基线通过（实际 $rc）"; dump_out "$out"; fi
+if [ "$rc" -eq 0 ]; then ok "T2 新格式基线通过"; else no "T2 新格式基线通过（实际 ${rc}）"; dump_out "$out"; fi
 
 echo "== T-dual: DONE 但 delivery=partial 拦下 =="
 P="$TMP/tdual"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2668,7 +2668,7 @@ mkdir -p "$P/tasks/2026-01-02-followup"
 cd "$P" && git add -A >/dev/null 2>&1 && git -c user.email=t@t -c user.name=t -c core.hooksPath=/dev/null commit -qm followup >/dev/null 2>&1
 set_next_steps "$P/tasks/2026-01-01-t2/journal.md" $'- 建后续任务\n  分级: 必须\n  去向: tasks/2026-01-02-followup/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "必须项指向已建后续任务目录放行" || { no "必须项指向已建后续任务目录应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "必须项指向已建后续任务目录放行" || { no "必须项指向已建后续任务目录应放行（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== T-block: BLOCKED 缺 blocked_reason / 恢复条件拦下 =="
 P="$TMP/tblock"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2676,7 +2676,7 @@ seed_t2 "$P"
 new_journal_text BLOCKED partial end_to_end done "" > "$P/tasks/2026-01-01-t2/journal.md"
 subst "$P/tasks/2026-01-01-t2/journal.md" 's/^blocked_reason: $/blocked_reason: needs_user/; s/^恢复条件:$/恢复条件: 等用户提供接口清单/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "BLOCKED 填全 blocked_reason 与恢复条件放行" || { no "BLOCKED 填全应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "BLOCKED 填全 blocked_reason 与恢复条件放行" || { no "BLOCKED 填全应放行（实际 ${rc}）"; dump_out "$out"; }
 subst "$P/tasks/2026-01-01-t2/journal.md" 's/^blocked_reason: needs_user$/blocked_reason: /'
 out="$(run_full "$P")"; rc=$?
 [ "$rc" -ne 0 ] && ok "BLOCKED 缺 blocked_reason 被拦" || { no "BLOCKED 缺 blocked_reason 应被拦"; dump_out "$out"; }
@@ -2713,7 +2713,7 @@ out="$(run_full "$P")"; rc=$?
 has "重叠" "$out" "报出重叠路径与处理方式"
 write_slice "$P/tasks/2026-01-01-t2/02-b.md" pending "" "" 无 "  - shared: src/one.sh"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "shared 重叠放行" || { no "shared 重叠应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "shared 重叠放行" || { no "shared 重叠应放行（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== T-journal-slice: journal delivered 但切片 partial 拦下 =="
 P="$TMP/tjsl"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2733,7 +2733,7 @@ out="$(run_full "$P")"; rc=$?
 has "低于目标原因" "$out" "报出低于目标须写明原因"
 subst "$P/tasks/2026-01-01-t2/journal.md" 's/^- \*\*低于目标原因\*\*:$/- **低于目标原因**: 用户要求先交付核心路径/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "低于目标写原因且 DONE_WITH_CONCERNS 放行" || { no "低于目标写原因应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "低于目标写原因且 DONE_WITH_CONCERNS 放行" || { no "低于目标写原因应放行（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== T-cancel-scope: cancelled 切片 + journal delivered 须说明范围变化 =="
 P="$TMP/tcs"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2744,7 +2744,7 @@ out="$(run_full "$P")"; rc=$?
 has "写明取消的切片与范围变化" "$out" "报出 cancelled 切片范围变化说明"
 set_next_steps "$P/tasks/2026-01-01-t2/journal.md" $'- 01-a 已取消，范围变化：只交付剩余切片\n  分级: 建议\n  去向: journal'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "cancelled 切片 + 下一步说明范围变化放行" || { no "cancelled + 下一步说明应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "cancelled 切片 + 下一步说明范围变化放行" || { no "cancelled + 下一步说明应放行（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== T-worktree: 填了 worktree 须记录清理结果 =="
 P="$TMP/twt"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2756,7 +2756,7 @@ out="$(run_full "$P")"; rc=$?
 has "worktree 清理" "$out" "报出 worktree 清理记录缺失"
 subst "$P/tasks/2026-01-01-t2/journal.md" 's/^- \*\*worktree 清理\*\*:$/- **worktree 清理**: git worktree list 只剩主目录/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "worktree 清理已记录放行" || { no "worktree 清理已记录应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "worktree 清理已记录放行" || { no "worktree 清理已记录应放行（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== T-legacy: 旧格式 journal（无新键）豁免 =="
 P="$TMP/tlegacy"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2764,7 +2764,7 @@ mkdir -p "$P/tasks/2026-01-01-old"
 plan_text T1 > "$P/tasks/2026-01-01-old/plan.md"
 journal_text done DONE > "$P/tasks/2026-01-01-old/journal.md"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "旧格式 journal 通过（新规则豁免）" || { no "旧格式 journal 应通过（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "旧格式 journal 通过（新规则豁免）" || { no "旧格式 journal 应通过（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== T-t1: T1 不填验收-证据映射表通过 =="
 P="$TMP/tt1"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2774,7 +2774,7 @@ awk '/^## 验收-证据映射表$/{skip=1; next} skip && /^## 测试 Seam$/{skip
     "$P/tasks/2026-01-01-t1/plan.md" > "$P/tasks/2026-01-01-t1/plan.md.tmp"
 mv "$P/tasks/2026-01-01-t1/plan.md.tmp" "$P/tasks/2026-01-01-t1/plan.md"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "T1 不填验收-证据映射表通过" || { no "T1 不填验收-证据映射表应通过（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "T1 不填验收-证据映射表通过" || { no "T1 不填验收-证据映射表应通过（实际 ${rc}）"; dump_out "$out"; }
 
 sec "T2: 审查问题修复轮回归（speculative / rev / 依赖 / glob / 去向 / 归一化 / review / awk 错误）"
 
@@ -2795,7 +2795,7 @@ seed_t2 "$P"
 new_plan_text T2 delivered end_to_end speculative 1 "- 无" "| 功能可用 | bash scripts/check-gates.sh | 命令 |" "假设接口可用，猜错代价是改接口层" "" "改 a" > "$P/tasks/2026-01-01-t2/plan.md"
 printf '\n- 风险接受: 张三 / 2026-12-24\n' >> "$P/tasks/2026-01-01-t2/plan.md"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "确认里固定风险接受行（批准人+日期）放行" || { no "确认里固定风险接受行应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "确认里固定风险接受行（批准人+日期）放行" || { no "确认里固定风险接受行应放行（实际 ${rc}）"; dump_out "$out"; }
 subst "$P/tasks/2026-01-01-t2/plan.md" 's/风险接受: 张三 \/ 2026-12-24/风险接受: 张三/'
 out="$(run_full "$P")"; rc=$?
 [ "$rc" -ne 0 ] && ok "风险接受缺日期被拦" || { no "风险接受缺日期应被拦"; dump_out "$out"; }
@@ -2811,7 +2811,7 @@ out="$(run_full "$P")"; rc=$?
 has "计划收尾 rev" "$out" "报出 T1 计划收尾 rev 与 plan 不一致"
 subst "$D/journal.md" 's/^- \*\*计划收尾 rev\*\*: 2$/- **计划收尾 rev**: 1/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "T1 rev 一致放行" || { no "T1 rev 一致应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "T1 rev 一致放行" || { no "T1 rev 一致应放行（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== T-deps-date: 被谁挡里的日期 / ADR 号不当作切片依赖 =="
 P="$TMP/tdepdate"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2820,7 +2820,7 @@ write_slice "$P/tasks/2026-01-01-t2/01-a.md" cancelled "" "" 无 "  - src/one.sh
 write_slice "$P/tasks/2026-01-01-t2/02-b.md" completed delivered isolated "2026-01-01, 2026/01/01, ADR-0001" "  - src/two.sh"
 set_next_steps "$P/tasks/2026-01-01-t2/journal.md" $'- 01-a 已取消，范围变化：只交付剩余切片\n  分级: 建议\n  去向: journal'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "被谁挡写日期 / ADR 号不误拦" || { no "被谁挡写日期 / ADR 号不该被当作依赖（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "被谁挡写日期 / ADR 号不误拦" || { no "被谁挡写日期 / ADR 号不该被当作依赖（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== T-cancel-id: 「下一步」日期里的数字不能冒充 cancelled 切片编号 =="
 P="$TMP/tcsdate"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2836,7 +2836,7 @@ P="$TMP/tglobok"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_t2 "$P"
 write_slice "$P/tasks/2026-01-01-t2/01-a.md" pending "" "" 无 $'  - src/app/[id]/page.tsx\n  - src/app/[...slug]/page.tsx\n  - src/app/[[...slug]]/page.tsx'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "文件范围 [id] / [...slug] 动态段放行" || { no "文件范围动态段应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "文件范围 [id] / [...slug] 动态段放行" || { no "文件范围动态段应放行（实际 ${rc}）"; dump_out "$out"; }
 P="$TMP/tglobstar"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_t2 "$P"
 write_slice "$P/tasks/2026-01-01-t2/01-a.md" pending "" "" 无 "  - src/*.sh"
@@ -2868,7 +2868,7 @@ out="$(run_full "$P")"; rc=$?
 has "重叠" "$out" "报出归一化后的路径重叠"
 write_slice "$P/tasks/2026-01-01-t2/02-b.md" pending "" "" 无 "  - ./src/b.sh"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "./ 前缀不同路径归一化后不误报重叠" || { no "./ 前缀不同路径不应误报（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "./ 前缀不同路径归一化后不误报重叠" || { no "./ 前缀不同路径不应误报（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== T-review-scope: 新格式 review 范围对账节与键必须卡；旧格式豁免 =="
 P="$TMP/treview-scope"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2887,7 +2887,7 @@ out="$(run_full "$P")"; rc=$?
 has "scope_reconciled" "$out" "报出 scope_reconciled 未填"
 review_text legacy > "$P/tasks/2026-01-01-t2/review.md"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "旧格式 review（无新键、无范围对账）豁免" || { no "旧格式 review 应豁免（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "旧格式 review（无新键、无范围对账）豁免" || { no "旧格式 review 应豁免（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== T-cross-awk: check_task_cross 的 awk 非零退出必须报失败 =="
 P="$TMP/tcross-err"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2907,7 +2907,7 @@ out="$(run_full "$P")"; rc=$?
 has "「## 验证预算」" "$out" "报出缺验证预算一节"
 new_plan_text T2 > "$P/tasks/2026-01-01-t2/plan.md"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "T2 plan 补齐验证预算放行" || { no "T2 plan 补齐验证预算应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "T2 plan 补齐验证预算放行" || { no "T2 plan 补齐验证预算应放行（实际 ${rc}）"; dump_out "$out"; }
 
 subst "$P/tasks/2026-01-01-t2/plan.md" 's/^- \*\*并行方式\*\*: .*/- **并行方式**: 不适用/'
 out="$(run_full "$P")"; rc=$?
@@ -2933,7 +2933,7 @@ P="$TMP/vplan-t3"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_t2 "$P"
 new_plan_text T3 > "$P/tasks/2026-01-01-t2/plan.md"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "T3 plan 写选档理由放行" || { no "T3 plan 写选档理由应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "T3 plan 写选档理由放行" || { no "T3 plan 写选档理由应放行（实际 ${rc}）"; dump_out "$out"; }
 subst "$P/tasks/2026-01-01-t2/plan.md" 's/^- \*\*T3 选档理由\*\*: .*/- **T3 选档理由**: 不适用/'
 out="$(run_full "$P")"; rc=$?
 [ "$rc" -ne 0 ] && ok "T3 plan 选档理由写不适用被拦" || { no "T3 plan 缺选档理由应被拦"; dump_out "$out"; }
@@ -2943,14 +2943,14 @@ P="$TMP/vplan-t1"; new_project "$P" || { echo "建项目失败"; exit 2; }
 mkdir -p "$P/tasks/2026-01-01-t1"
 new_plan_text T1 > "$P/tasks/2026-01-01-t1/plan.md"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "T1 plan 验证预算写不适用放行" || { no "T1 验证预算可写不适用（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "T1 plan 验证预算写不适用放行" || { no "T1 验证预算可写不适用（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/vplan-legacy"; new_project "$P" || { echo "建项目失败"; exit 2; }
 mkdir -p "$P/tasks/2026-01-01-old"
 plan_text T2 > "$P/tasks/2026-01-01-old/plan.md"
 drop_section "$P/tasks/2026-01-01-old/plan.md" "验证预算"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "旧格式 T2 plan（无新键、无验证预算）豁免" || { no "旧格式 T2 plan 应豁免（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "旧格式 T2 plan（无新键、无验证预算）豁免" || { no "旧格式 T2 plan 应豁免（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/vplan-main-legacy"; new_project "$P" || { echo "建项目失败"; exit 2; }
 mkdir -p "$P/tasks/2026-01-01-old"
@@ -2958,7 +2958,7 @@ new_plan_text T2 > "$P/tasks/2026-01-01-old/plan.md"
 subst "$P/tasks/2026-01-01-old/plan.md" '/^verification_budget: yes$/d'
 drop_section "$P/tasks/2026-01-01-old/plan.md" "验证预算"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "基线 main 形态 T2 plan（有 target_*、无 verification_budget）豁免" || { no "基线 main 形态 T2 plan 应豁免（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "基线 main 形态 T2 plan（有 target_*、无 verification_budget）豁免" || { no "基线 main 形态 T2 plan 应豁免（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== V-journal-records: T2 journal 缺验证记录 / 抖动登记打回，补齐放行；旧格式豁免 =="
 P="$TMP/vjournal-records"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -2974,7 +2974,7 @@ out="$(run_full "$P")"; rc=$?
 has "「## 抖动登记」" "$out" "报出缺抖动登记一节"
 new_journal_text > "$P/tasks/2026-01-01-t2/journal.md"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "T2 journal 补齐验证记录与抖动登记放行" || { no "T2 journal 补齐两节应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "T2 journal 补齐验证记录与抖动登记放行" || { no "T2 journal 补齐两节应放行（实际 ${rc}）"; dump_out "$out"; }
 
 subst "$P/tasks/2026-01-01-t2/journal.md" 's/^verification_record: yes$/verification_record:/'
 out="$(run_full "$P")"; rc=$?
@@ -2991,7 +2991,7 @@ subst "$P/tasks/2026-01-01-old/journal.md" '/^verification_record: yes$/d'
 drop_section "$P/tasks/2026-01-01-old/journal.md" "验证记录"
 drop_section "$P/tasks/2026-01-01-old/journal.md" "抖动登记"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "T2 存量 journal（无 verification_record 键）豁免新段落" || { no "T2 存量 journal 应豁免（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "T2 存量 journal（无 verification_record 键）豁免新段落" || { no "T2 存量 journal 应豁免（实际 ${rc}）"; dump_out "$out"; }
 
 sec "CP: 条件层——画像 / 漂移 / 计划三段 / 并行评估 / 发布依赖安全 CI / 敏感路径 / 复盘"
 echo "== CP-profile: 画像键校验与旧项目无画像只查核心层 =="
@@ -3045,12 +3045,12 @@ MD
 P="$TMP/cp-prof-bad"; new_project "$P" || { echo "建项目失败"; exit 2; }
 subst "$P/docs/project-profile.md" 's/^online_service: no$/online_service: maybe/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "画像非法值被拦" || { no "画像非法值应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "画像非法值被拦" || { no "画像非法值应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "取值不对" "$out" "报出画像键取值不对"
 P="$TMP/cp-prof-miss"; new_project "$P" || { echo "建项目失败"; exit 2; }
 subst "$P/docs/project-profile.md" '/^auth: no$/d'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "画像缺键被拦" || { no "画像缺键应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "画像缺键被拦" || { no "画像缺键应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "画像缺键" "$out" "报出画像缺 auth 键"
 
 P="$TMP/cp-prof-old"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -3068,7 +3068,7 @@ drop_section "$P/tasks/2026-12-27-cond/plan.md" "并行评估"
 drop_section "$P/tasks/2026-12-27-cond/plan.md" "发布影响"
 drop_section "$P/tasks/2026-12-27-cond/journal.md" "发布记录"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "无画像旧项目只查核心层、不因缺条件段被打红" || { no "无画像旧项目应只查核心层（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "无画像旧项目只查核心层、不因缺条件段被打红" || { no "无画像旧项目应只查核心层（实际 ${rc}）"; dump_out "$out"; }
 has "未找到 docs/project-profile.md" "$out" "无画像时提示补画像但不拦截"
 
 echo "== CP-drift: 画像漂移警告与带到期复查的豁免 =="
@@ -3079,19 +3079,19 @@ printf 'FROM node:20\n' > "$P/Dockerfile"
 printf '{}\n' > "$P/package-lock.json"
 printf 'x\n' > "$P/src/auth/login.js"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "画像漂移只警告不拦截" || { no "画像漂移警告不应拦截（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "画像漂移只警告不拦截" || { no "画像漂移警告不应拦截（实际 ${rc}）"; dump_out "$out"; }
 has "画像漂移警告（migration）" "$out" "报出迁移信号漂移"
 has "画像漂移警告（deploy）" "$out" "报出部署信号漂移"
 has "画像漂移警告（lockfile）" "$out" "报出 lockfile 信号漂移"
 has "画像漂移警告（auth_deps）" "$out" "报出登录依赖信号漂移"
 write_profile_exempt "$P" 2099-01-01
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "有未过期豁免时漂移警告被抑制" || { no "未过期豁免应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "有未过期豁免时漂移警告被抑制" || { no "未过期豁免应放行（实际 ${rc}）"; dump_out "$out"; }
 has "画像漂移已豁免" "$out" "输出已豁免提示"
 not "画像漂移警告" "$out" "未过期豁免不再警告"
 write_profile_exempt "$P" 2020-01-01
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "过期豁免仍只警告不拦截" || { no "过期豁免不应拦截（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "过期豁免仍只警告不拦截" || { no "过期豁免不应拦截（实际 ${rc}）"; dump_out "$out"; }
 has "豁免已过期" "$out" "过期豁免重新警告"
 has "重新警告" "$out" "过期豁免明确重新警告"
 
@@ -3099,33 +3099,33 @@ echo "== CP-plan: 条件层 plan 三段 / 并行评估 / 豁免 =="
 P="$TMP/cp-plan"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_cond "$P"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "条件层 plan 基线通过" || { no "条件层 plan 基线应通过（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "条件层 plan 基线通过" || { no "条件层 plan 基线应通过（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/cp-parallel"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_cond "$P"
 drop_section "$P/tasks/2026-12-27-cond/plan.md" "并行评估"
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "T2 plan 缺并行评估被拦" || { no "T2 plan 缺并行评估应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "T2 plan 缺并行评估被拦" || { no "T2 plan 缺并行评估应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "并行评估" "$out" "报出缺并行评估"
 cond_plan_text > "$P/tasks/2026-12-27-cond/plan.md"
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*串行切片\*\*: 无$/- **串行切片**: 01/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "有串行切片但串行理由是「无」被拦" || { no "有串行切片缺理由应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "有串行切片但串行理由是「无」被拦" || { no "有串行切片缺理由应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "串行理由" "$out" "报出串行理由缺失"
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*串行理由\*\*: 无$/- **串行理由**: 文件重叠：两个切片都改 src\/a.js/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "串行切片写明文件重叠理由放行" || { no "串行切片写明理由应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "串行切片写明文件重叠理由放行" || { no "串行切片写明理由应放行（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/cp-release"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_cond "$P"
 set_profile "$P" online_service yes
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "online_service=yes 时发布影响写不适用被拦" || { no "online_service=yes 时发布不适用应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "online_service=yes 时发布影响写不适用被拦" || { no "online_service=yes 时发布不适用应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "不能写不适用" "$out" "报出画像 yes 不能写不适用"
 has "性能" "$out" "同时报出非功能预算缺实测数字"
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*是否发版\*\*: 不适用$/- **是否发版**: 是/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "发版=是缺影响谁/回滚被拦" || { no "发版=是缺影响谁/回滚应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "发版=是缺影响谁/回滚被拦" || { no "发版=是缺影响谁/回滚应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "影响谁" "$out" "报出影响谁必填"
 has "回滚路径与时长" "$out" "报出回滚路径与时长必填"
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*影响谁\*\*: 不适用$/- **影响谁**: 全体在线用户/'
@@ -3134,7 +3134,7 @@ subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*性能\*\*: 不适用$/- **�
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*无障碍\*\*: 不适用$/- **无障碍**: 不适用（纯 CLI 无界面）/'
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*兼容\*\*: 不适用$/- **兼容**: Node 20 实测通过/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "画像 online_service=yes 填齐发布影响与非功能数字放行" || { no "online_service=yes 填齐应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "画像 online_service=yes 填齐发布影响与非功能数字放行" || { no "online_service=yes 填齐应放行（实际 ${rc}）"; dump_out "$out"; }
 cond_plan_text > "$P/tasks/2026-12-27-cond/plan.md"
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*影响谁\*\*: 不适用$/- **影响谁**: 全体在线用户/'
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*回滚路径与时长\*\*: 不适用$/- **回滚路径与时长**: 切回上一镜像，10 分钟内/'
@@ -3143,7 +3143,7 @@ subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*是否发版\*\*: 不适用$/
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*无障碍\*\*: 不适用$/- **无障碍**: 不适用（纯 CLI 无界面）/'
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*兼容\*\*: 不适用$/- **兼容**: Node 20 实测通过/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "非功能预算只写形容词被拦" || { no "非功能预算写形容词应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "非功能预算只写形容词被拦" || { no "非功能预算写形容词应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "必须写实测数字" "$out" "报出性能须实测数字"
 
 P="$TMP/cp-data"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -3152,26 +3152,26 @@ set_profile "$P" existing_data yes
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*迁移方式\*\*: 无 schema 变更$/- **迁移方式**: 不适用/'
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*备份与恢复演练\*\*: 不涉及写数据$/- **备份与恢复演练**: 不适用/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "existing_data=yes 数据影响缺必填被拦" || { no "existing_data=yes 缺数据影响必填应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "existing_data=yes 数据影响缺必填被拦" || { no "existing_data=yes 缺数据影响必填应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "迁移方式" "$out" "报出迁移方式必填"
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*迁移方式\*\*: 不适用$/- **迁移方式**: 无 schema 变更，只加索引/'
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*备份与恢复演练\*\*: 不适用$/- **备份与恢复演练**: 已做恢复演练，见任务证据/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "existing_data=yes 数据影响填齐放行" || { no "existing_data=yes 填齐应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "existing_data=yes 数据影响填齐放行" || { no "existing_data=yes 填齐应放行（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/cp-releasetrig"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_cond "$P"
 printf '# 1.0.0\n' > "$P/CHANGELOG.md"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "改 CHANGELOG 命中发布触发但发布影响写不适用被拦" || { no "发布触发缺发布影响应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "改 CHANGELOG 命中发布触发但发布影响写不适用被拦" || { no "发布触发缺发布影响应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "命中发布触发" "$out" "报出命中发布触发"
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*是否发版\*\*: 不适用$/- **是否发版**: 是/'
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*影响谁\*\*: 不适用$/- **影响谁**: 下游用户/'
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*回滚路径与时长\*\*: 不适用$/- **回滚路径与时长**: 回退到上一版本，5 分钟内/'
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "发布触发填齐发布影响放行" || { no "发布触发填齐应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "发布触发填齐发布影响放行" || { no "发布触发填齐应放行（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/cp-nftrig"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_cond "$P"
@@ -3179,14 +3179,14 @@ mkdir -p "$P/src"
 printf 'body { color: red; }\n' > "$P/src/app.css"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "改样式命中非功能触发但性能写不适用被拦" || { no "非功能触发缺实测数字应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "改样式命中非功能触发但性能写不适用被拦" || { no "非功能触发缺实测数字应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "性能" "$out" "报出性能须实测数字"
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*性能\*\*: 不适用$/- **性能**: 首屏 1.2s（实测）/'
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*无障碍\*\*: 不适用$/- **无障碍**: 不适用（纯 CLI 无界面）/'
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*兼容\*\*: 不适用$/- **兼容**: Node 20 实测通过/'
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "非功能触发填实测数字放行" || { no "非功能触发填实测数字应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "非功能触发填实测数字放行" || { no "非功能触发填实测数字应放行（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/cp-datatrig"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_cond "$P"
@@ -3194,12 +3194,12 @@ mkdir -p "$P/migrations"
 printf 'ALTER TABLE users ADD COLUMN x int;\n' > "$P/migrations/001.sql"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "动迁移目录但迁移方式无 expand-contract 被拦" || { no "迁移触发缺 expand-contract 应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "动迁移目录但迁移方式无 expand-contract 被拦" || { no "迁移触发缺 expand-contract 应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "expand-contract" "$out" "报出迁移方式须 expand-contract"
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*迁移方式\*\*: 无 schema 变更$/- **迁移方式**: expand-contract：先加可空列再收缩/'
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "迁移触发写 expand-contract 放行" || { no "迁移触发写 expand-contract 应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "迁移触发写 expand-contract 放行" || { no "迁移触发写 expand-contract 应放行（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/cp-exempt"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_cond "$P"
@@ -3213,29 +3213,29 @@ subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*理由\*\*: *$/- **理由**: 
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*到期复查\*\*: *$/- **到期复查**: 2020-01-01/'
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "过期豁免不再生效被拦" || { no "过期豁免应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "过期豁免不再生效被拦" || { no "过期豁免应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "已过期" "$out" "报出豁免过期"
 subst "$P/tasks/2026-12-27-cond/plan.md" 's/^- \*\*到期复查\*\*: 2020-01-01$/- **到期复查**: 2099-01-01/'
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "未过期豁免放行" || { no "未过期豁免应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "未过期豁免放行" || { no "未过期豁免应放行（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== CP-journal: 发布记录 / 依赖登记 / 安全审查 / CI 兜底 =="
 P="$TMP/cp-jrelease"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_cond "$P"
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*是否发布\*\*: 否$/- **是否发布**: 是/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "标已发布无冒烟结果被拦" || { no "已发布无冒烟结果应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "标已发布无冒烟结果被拦" || { no "已发布无冒烟结果应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "冒烟结果" "$out" "报出已发布缺冒烟结果"
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*发布版本\*\*: 不适用$/- **发布版本**: 1.0.0/'
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*发布时间\*\*: 不适用$/- **发布时间**: 2026-12-27T10:00+08:00/'
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*冒烟结果\*\*: 不适用$/- **冒烟结果**: bash scripts\/smoke.sh 通过/'
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*观察窗口\*\*: 不适用$/- **观察窗口**: 30 分钟，错误率与 p95 正常/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "已发布填齐版本/时间/冒烟/观察窗口放行" || { no "已发布填齐应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "已发布填齐版本/时间/冒烟/观察窗口放行" || { no "已发布填齐应放行（实际 ${rc}）"; dump_out "$out"; }
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*冒烟结果\*\*: .*$/- **冒烟结果**: 未跑，待补/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "已发布冒烟结果未跑被拦" || { no "已发布冒烟未跑应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "已发布冒烟结果未跑被拦" || { no "已发布冒烟未跑应被拦（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/cp-jdeps"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_cond "$P"
@@ -3243,16 +3243,16 @@ printf '{\n  "dependencies": {\n    "left-pad": "^1.3.0"\n  }\n}\n' > "$P/packag
 printf '{\n  "packages": {\n    "": {},\n    "node_modules/left-pad": { "version": "1.3.0" }\n  }\n}\n' > "$P/package-lock.json"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "lockfile 变化但依赖未登记被拦" || { no "lockfile 变化未登记应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "lockfile 变化但依赖未登记被拦" || { no "lockfile 变化未登记应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "left-pad" "$out" "报出未登记的依赖名"
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^| 无 | — | — |$/| left-pad | npm registry | 字符串补齐 |/'
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "依赖登记来源与用途放行" || { no "依赖登记齐全应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "依赖登记来源与用途放行" || { no "依赖登记齐全应放行（实际 ${rc}）"; dump_out "$out"; }
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^| left-pad | npm registry | 字符串补齐 |$/| left-pad |  | 字符串补齐 |/'
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "依赖登记缺来源被拦" || { no "依赖登记缺来源应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "依赖登记缺来源被拦" || { no "依赖登记缺来源应被拦（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/cp-jci"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_cond "$P"
@@ -3269,13 +3269,13 @@ awk -v add='  - .github/workflows/gates.yml' '{ print } /^  - src\/a\.js$/ { pri
     mv "$P/tasks/2026-12-27-cond/plan.tmp" "$P/tasks/2026-12-27-cond/plan.md"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "无 CI 配置且 journal 未声明无 CI 兜底被拦" || { no "无 CI 未声明兜底应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "无 CI 配置且 journal 未声明无 CI 兜底被拦" || { no "无 CI 未声明兜底应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "无 CI 兜底" "$out" "报出缺无 CI 兜底"
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*无 CI 兜底\*\*: 无$/- **无 CI 兜底**: 提交前手动 bash scripts\/check-gates.sh/'
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*CI 理由\*\*: 有 CI$/- **CI 理由**: 单人本地项目，不接云端 CI/'
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "无 CI 配置声明兜底与理由放行（同时覆盖 CI 敏感路径的已审任务）" || { no "无 CI 声明兜底应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "无 CI 配置声明兜底与理由放行（同时覆盖 CI 敏感路径的已审任务）" || { no "无 CI 声明兜底应放行（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/cp-jsec"; new_project "$P" || { echo "建项目失败"; exit 2; }
 seed_cond "$P"
@@ -3286,7 +3286,7 @@ mkdir -p "$P/src/auth"
 printf 'export function login() { return true; }\n' > "$P/src/auth/login.js"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "动 auth 路径但安全审查未触发被拦" || { no "动 auth 路径安全审查应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "动 auth 路径但安全审查未触发被拦" || { no "动 auth 路径安全审查应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "安全审查" "$out" "报出安全审查未触发"
 has "登录 / 权限 / 支付" "$out" "报出命中敏感路径"
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*是否触发\*\*: 否$/- **是否触发**: 是/'
@@ -3294,11 +3294,11 @@ subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*审查依据\*\*: .*$/- **
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*安全审查结论\*\*: .*$/- **安全审查结论**: 不通过/'
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "安全审查结论不通过被拦" || { no "安全审查结论不通过应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "安全审查结论不通过被拦" || { no "安全审查结论不通过应被拦（实际 ${rc}）"; dump_out "$out"; }
 subst "$P/tasks/2026-12-27-cond/journal.md" 's/^- \*\*安全审查结论\*\*: 不通过$/- **安全审查结论**: 通过/'
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "auth 路径已有已审 T2 任务 + 安全审查通过放行" || { no "auth 路径安全审查通过应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "auth 路径已有已审 T2 任务 + 安全审查通过放行" || { no "auth 路径安全审查通过应放行（实际 ${rc}）"; dump_out "$out"; }
 
 echo "== CP-sensitive: 敏感路径自动升级 T2 独立审查 / 画像留痕 =="
 P="$TMP/cp-sens-auth"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -3306,7 +3306,7 @@ mkdir -p "$P/src/auth"
 printf 'x\n' > "$P/src/auth/login.js"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "auth 路径无 T2 任务/审查被拦" || { no "auth 路径无任务应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "auth 路径无 T2 任务/审查被拦" || { no "auth 路径无任务应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "敏感路径" "$out" "报出敏感路径升级要求"
 
 P="$TMP/cp-sens-prof"; new_project "$P" || { echo "建项目失败"; exit 2; }
@@ -3315,7 +3315,7 @@ awk '/^\| 初始化 \|/ { print; print "| 2026-12-27 | online_service=yes | 任�
     "$P/docs/project-profile.md" > "$P/docs/project-profile.md.tmp" && mv "$P/docs/project-profile.md.tmp" "$P/docs/project-profile.md"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "画像改动无 T2 任务/审查被拦" || { no "画像改动无任务应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "画像改动无 T2 任务/审查被拦" || { no "画像改动无任务应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "docs/project-profile.md" "$out" "报出画像敏感路径"
 mkdir -p "$P/tasks/2026-12-27-prof"
 plan_text T2 > "$P/tasks/2026-12-27-prof/plan.md"
@@ -3325,7 +3325,7 @@ awk -v add='  - docs/project-profile.md' '{ print } /^  - src\/a\.sh$/ { print a
 review_text > "$P/tasks/2026-12-27-prof/review.md"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -eq 0 ] && ok "画像改动有 T2 已审任务 + 变更记录留痕放行" || { no "画像改动有已审任务应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "画像改动有 T2 已审任务 + 变更记录留痕放行" || { no "画像改动有已审任务应放行（实际 ${rc}）"; dump_out "$out"; }
 
 P="$TMP/cp-sens-log"; new_project "$P" || { echo "建项目失败"; exit 2; }
 subst "$P/docs/project-profile.md" 's/^auth: no$/auth: yes/'
@@ -3337,21 +3337,21 @@ awk -v add='  - docs/project-profile.md' '{ print } /^  - src\/a\.js$/ { print a
 review_text > "$P/tasks/2026-12-27-prof/review.md"
 ( cd "$P" && git add -A ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "画像改动有 T2 任务但未在变更记录留痕被拦" || { no "画像改动缺留痕应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "画像改动有 T2 任务但未在变更记录留痕被拦" || { no "画像改动缺留痕应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "变更记录" "$out" "报出画像变更记录留痕缺失"
 
 P="$TMP/cp-sens-gate"; new_project "$P" || { echo "建项目失败"; exit 2; }
 printf '\n# sens test comment\n' >> "$P/scripts/check-gates.sh"
 ( cd "$P" && git add scripts/check-gates.sh ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "闸门脚本改动无 T2 任务/审查被拦" || { no "闸门脚本改动无任务应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "闸门脚本改动无 T2 任务/审查被拦" || { no "闸门脚本改动无任务应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "scripts/check-gates.sh" "$out" "报出闸门敏感路径"
 
 P="$TMP/cp-sens-ci"; new_project "$P" || { echo "建项目失败"; exit 2; }
 printf '\n# ci test comment\n' >> "$P/.github/workflows/gates.yml"
 ( cd "$P" && git add .github/workflows/gates.yml ) >/dev/null 2>&1
 out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-[ "$rc" -ne 0 ] && ok "CI 配置改动无 T2 任务/审查被拦" || { no "CI 配置改动无任务应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "CI 配置改动无 T2 任务/审查被拦" || { no "CI 配置改动无任务应被拦（实际 ${rc}）"; dump_out "$out"; }
 has ".github/workflows/gates.yml" "$out" "报出 CI 配置敏感路径"
 
 echo "== CP-postmortem: 事故复盘五节非空且必须产出新检查 =="
@@ -3381,10 +3381,10 @@ cat > "$P/tasks/2026-12-27-inc/postmortem.md" <<'MD'
 - 新增 `scripts/check-gates.sh` 规则 / CI 跨租户回归套件 `tests/tenant-isolation.test.ts`
 MD
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "完整事故复盘放行" || { no "完整事故复盘应放行（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -eq 0 ] && ok "完整事故复盘放行" || { no "完整事故复盘应放行（实际 ${rc}）"; dump_out "$out"; }
 subst "$P/tasks/2026-12-27-inc/postmortem.md" 's/^- 新增 .*$/- 无/'
 out="$(run_full "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "事故复盘未产出新检查被拦" || { no "事故复盘缺新检查应被拦（实际 $rc）"; dump_out "$out"; }
+[ "$rc" -ne 0 ] && ok "事故复盘未产出新检查被拦" || { no "事故复盘缺新检查应被拦（实际 ${rc}）"; dump_out "$out"; }
 has "补什么新检查" "$out" "报出补什么新检查为空"
 
 echo "== T-docs: 模板与角色文件文档核对 =="

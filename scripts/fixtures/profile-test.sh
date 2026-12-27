@@ -381,20 +381,20 @@ for k in online_service existing_data auth public_release; do
 done
 seed_task "$P" t1
 out="$(run_gate "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "自用工具 T1 不合条件段也放行（最轻）" || { no "自用工具 T1 应放行（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,40p'; }
+[ "$rc" -eq 0 ] && ok "自用工具 T1 不合条件段也放行（最轻）" || { no "自用工具 T1 应放行（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,40p'; }
 not "并行评估" "$out" "最轻画像 T1 不要求并行评估"
 
 P="$TMP/self-t2"; new_proj "$P" || { echo "建项目失败"; exit 2; }
 seed_task "$P" t2
 drop_section "$P/tasks/2026-12-27-profile/plan.md" "并行评估"
 out="$(run_gate "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "自用工具 T2 缺并行评估被打回" || { no "自用工具 T2 缺并行评估应被打回（实际 $rc）"; }
+[ "$rc" -ne 0 ] && ok "自用工具 T2 缺并行评估被打回" || { no "自用工具 T2 缺并行评估应被打回（实际 ${rc}）"; }
 has "并行评估" "$out" "报出缺并行评估"
 
 P="$TMP/self-ok"; new_proj "$P" || { echo "建项目失败"; exit 2; }
 seed_task "$P" t2
 out="$(run_gate "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "自用工具 T2 合规放行" || { no "自用工具 T2 合规应放行（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,40p'; }
+[ "$rc" -eq 0 ] && ok "自用工具 T2 合规放行" || { no "自用工具 T2 合规应放行（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,40p'; }
 
 echo "== 2. 线上服务（online_service / existing_data / auth = yes） =="
 P="$TMP/online"; new_proj "$P" || { echo "建项目失败"; exit 2; }
@@ -405,7 +405,7 @@ seed_task "$P" t2
 subst "$P/tasks/2026-12-27-profile/plan.md" 's/^- \*\*迁移方式\*\*: 无 schema 变更$/- **迁移方式**: 不适用/'
 subst "$P/tasks/2026-12-27-profile/plan.md" 's/^- \*\*备份与恢复演练\*\*: 不涉及写数据$/- **备份与恢复演练**: 不适用/'
 out="$(run_gate "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "线上服务缺条件字段被打回" || { no "线上服务缺条件字段应被打回（实际 $rc）"; }
+[ "$rc" -ne 0 ] && ok "线上服务缺条件字段被打回" || { no "线上服务缺条件字段应被打回（实际 ${rc}）"; }
 has "不能写不适用" "$out" "报出 online_service=yes 不能写不适用"
 has "迁移方式" "$out" "报出 existing_data=yes 数据影响必填"
 has "性能" "$out" "报出非功能预算缺实测数字"
@@ -420,14 +420,14 @@ subst "$P/tasks/2026-12-27-profile/plan.md" 's/^- \*\*性能\*\*: 不适用$/- *
 subst "$P/tasks/2026-12-27-profile/plan.md" 's/^- \*\*无障碍\*\*: 不适用$/- **无障碍**: 不适用（纯 API 无界面）/'
 subst "$P/tasks/2026-12-27-profile/plan.md" 's/^- \*\*兼容\*\*: 不适用$/- **兼容**: Node 20 实测通过/'
 out="$(run_gate "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "线上服务画像填齐合规放行" || { no "线上服务填齐应放行（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,60p'; }
+[ "$rc" -eq 0 ] && ok "线上服务画像填齐合规放行" || { no "线上服务填齐应放行（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,60p'; }
 
 echo "== 3. 对外库（public_release = yes） =="
 P="$TMP/library"; new_proj "$P" || { echo "建项目失败"; exit 2; }
 set_profile "$P" public_release yes
 seed_task "$P" t2
 out="$(run_gate "$P")"; rc=$?
-[ "$rc" -ne 0 ] && ok "对外库缺发布影响 / 非功能预算被打回" || { no "对外库缺必填应被打回（实际 $rc）"; }
+[ "$rc" -ne 0 ] && ok "对外库缺发布影响 / 非功能预算被打回" || { no "对外库缺必填应被打回（实际 ${rc}）"; }
 has "发布影响" "$out" "报出对外库缺发布影响"
 has "非功能预算" "$out" "报出对外库缺非功能预算"
 
@@ -443,7 +443,7 @@ subst "$P/tasks/2026-12-27-profile/journal.md" 's/^- \*\*发布时间\*\*: 不�
 subst "$P/tasks/2026-12-27-profile/journal.md" 's/^- \*\*冒烟结果\*\*: 不适用$/- **冒烟结果**: npm pack + node 冒烟脚本通过/'
 subst "$P/tasks/2026-12-27-profile/journal.md" 's/^- \*\*观察窗口\*\*: 不适用$/- **观察窗口**: 24 小时无回归 issue/'
 out="$(run_gate "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "对外库画像填齐合规放行" || { no "对外库填齐应放行（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,60p'; }
+[ "$rc" -eq 0 ] && ok "对外库画像填齐合规放行" || { no "对外库填齐应放行（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,60p'; }
 
 echo "== 4. 存量项目无画像只查核心层、不拦截 =="
 P="$TMP/old-noprofile"; new_proj "$P" || { echo "建项目失败"; exit 2; }
@@ -456,7 +456,7 @@ for f in "$P"/AGENTS.md "$P"/README.md "$P"/docs/*.md "$P"/docs/agents/*.md "$P"
 done
 seed_task "$P" t1
 out="$(run_gate "$P")"; rc=$?
-[ "$rc" -eq 0 ] && ok "老项目无画像时闸门不红" || { no "老项目无画像应通过（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,40p'; }
+[ "$rc" -eq 0 ] && ok "老项目无画像时闸门不红" || { no "老项目无画像应通过（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,40p'; }
 has "未找到 docs/project-profile.md" "$out" "提示补画像（不拦截）"
 
 echo "== 5. scaffold-update 同步旧项目：带入画像且不覆盖用户画像 =="
@@ -483,13 +483,13 @@ cp -r "$TMP/gen-old/oldproj" "$OLD"
 ( cd "$OLD" && git add -A >/dev/null 2>&1 &&
   git -c user.email=t@t -c user.name=t -c core.hooksPath=/dev/null commit -qm init >/dev/null 2>&1 )
 if [ ! -f "$OLD/docs/project-profile.md" ]; then ok "旧项目生成时没有画像文件"; else no "旧项目不应有画像文件"; fi
-# 升级脚手架模板到当前版本（先备份当前 templates 再覆盖进 $SCAF）
+# 升级脚手架模板到当前版本（先备份当前 templates 再覆盖进 ${SCAF}）
 rm -rf "$SCAF/templates"
 cp -r "$TPL" "$SCAF/templates"
 git -C "$SCAF" add -A >/dev/null 2>&1
 git -C "$SCAF" -c user.email=t@t -c user.name=t commit -qm new >/dev/null 2>&1
 out="$("$B" "$SCAF/scripts/scaffold-update.sh" "$OLD" --write 2>&1)"; rc=$?
-[ "$rc" -eq 0 ] && ok "scaffold-update 同步旧项目成功" || { no "scaffold-update 应成功（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,60p'; }
+[ "$rc" -eq 0 ] && ok "scaffold-update 同步旧项目成功" || { no "scaffold-update 应成功（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,60p'; }
 has "新增   docs/project-profile.md" "$out" "同步带入画像文件"
 if [ -f "$OLD/docs/project-profile.md" ] && grep -qx 'online_service: no' "$OLD/docs/project-profile.md"; then
     ok "带入的画像默认最轻（四项 no）"
@@ -508,11 +508,11 @@ subst "$OLD/docs/project-profile.md" 's/^online_service: no$/online_service: yes
 ( cd "$OLD" && git add -A >/dev/null 2>&1 &&
   git -c user.email=t@t -c user.name=t -c core.hooksPath=/dev/null commit -qm profile >/dev/null 2>&1 )
 out="$("$B" "$SCAF/scripts/scaffold-update.sh" "$OLD" --write 2>&1)"; rc=$?
-[ "$rc" -eq 0 ] && ok "二次同步成功" || { no "二次同步应成功（实际 $rc）"; }
+[ "$rc" -eq 0 ] && ok "二次同步成功" || { no "二次同步应成功（实际 ${rc}）"; }
 if grep -qx 'online_service: yes' "$OLD/docs/project-profile.md"; then ok "用户填过的画像未被覆盖"; else no "用户画像被同步覆盖了"; fi
 # 同步后新闸门能在项目里跑（此时画像存在、全部新文档/CI 已就位）
 out="$(run_gate "$OLD")"; rc=$?
-[ "$rc" -eq 0 ] && ok "同步后的老项目闸门全绿" || { no "同步后老项目闸门应全绿（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,60p'; }
+[ "$rc" -eq 0 ] && ok "同步后的老项目闸门全绿" || { no "同步后老项目闸门应全绿（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,60p'; }
 
 printf '\n结果: PASS %d / FAIL %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

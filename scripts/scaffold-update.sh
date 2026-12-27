@@ -123,7 +123,7 @@ while [ "$#" -gt 0 ]; do
         --union)   shift; [ "$#" -gt 0 ] || die "--union 需要一个路径"; UNIONS+=("$1") ;;
         --union=*) UNIONS+=("${1#--union=}") ;;
         -h|--help) usage; exit 0 ;;
-        -*)        die "未知选项: $1（--help 看用法）" ;;
+        -*)        die "未知选项: ${1}（--help 看用法）" ;;
         *)         POSITIONAL+=("$1") ;;
     esac
     shift
@@ -208,7 +208,7 @@ fi
 FROM_CONTENT="$(name_from_agents || true)"
 if [ -n "$FROM_CONTENT" ]; then
     [ -n "$PROJECT_NAME" ] && [ "$PROJECT_NAME" != "$FROM_CONTENT" ] \
-        && note "记录里的项目名是「$PROJECT_NAME」，但 AGENTS.md 标题写的是「$FROM_CONTENT」——以文件内容为准"
+        && note "记录里的项目名是「${PROJECT_NAME}」，但 AGENTS.md 标题写的是「${FROM_CONTENT}」——以文件内容为准"
     PROJECT_NAME="$FROM_CONTENT"
 fi
 [ -n "$PROJECT_NAME" ] || PROJECT_NAME="$(basename "$PROJECT")"
@@ -543,7 +543,7 @@ if [ -f "$KINDS_FILE" ]; then
         case "$kind" in ''|'#'*) continue ;; esac
         [ -n "${path:-}" ] || continue
         KIND["$path"]="$kind"
-        [ -n "${extra:-}" ] && note "$KINDS_FILE 里「$path」这一行多了内容，已忽略: $extra"
+        [ -n "${extra:-}" ] && note "$KINDS_FILE 里「${path}」这一行多了内容，已忽略: $extra"
     done < "$KINDS_FILE"
 fi
 
@@ -793,7 +793,7 @@ while IFS= read -r p; do
         # 本地那一版先归一到 LF 再参与合并：项目锁 eol=lf，CR 不是内容。
         # 不归一的话，一个 CRLF 文件会被 git merge-file 判成「每一行都变了」。
         sed 's/\r$//' "$o" > "$WORK/ours.lf"
-        # 切到 $WORK、只给相对路径：Git for Windows 的 git.exe 在 MSYS 参数转换被
+        # 切到 ${WORK}、只给相对路径：Git for Windows 的 git.exe 在 MSYS 参数转换被
         # 关掉时（MSYS2_ARG_CONV_EXCL 等）不认 /d/...、/tmp/... 这类 MSYS 绝对路径，
         # 直接 "Could not stat"、返回 255 且什么都不输出。
         ( cd "$WORK" && git merge-file -p -L local -L scaffold-base -L scaffold-new \

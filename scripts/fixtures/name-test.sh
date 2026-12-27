@@ -49,7 +49,7 @@ no() { printf '  FAIL %s\n' "$1"; fail=$((fail + 1)); }
 # 一轮对照：$1=标签 $2=bash 侧的字面量（用 printf 生成，避免 shell 吃掉控制字符）
 #            $3=PowerShell 侧的表达式  $4=期望（accept | reject，省略则只比一致性）
 #
-# 为什么必须有 $4：只比「两边结果相同」，两个脚本**同时放过**一个非法名字也会 PASS。
+# 为什么必须有 ${4}：只比「两边结果相同」，两个脚本**同时放过**一个非法名字也会 PASS。
 # 曾经的真实缺陷正是两边一起放过 C1 控制字符——一致性检查对它无能为力。
 compare() {
     local label="$PS: $1" bash_val="$2" ps_expr="$3" want="${4:-}" r1 r2 a b
@@ -75,13 +75,13 @@ compare() {
     b=$([ "$r2" -eq 0 ] && echo 接受 || echo 拒绝)
     case "$want" in accept) want="接受" ;; reject) want="拒绝" ;; esac
     if [ "$a" != "$ac" ]; then
-        no "$label：init.sh 的判定依赖 locale（UTF-8 locale $a，C locale $ac）"
+        no "${label}：init.sh 的判定依赖 locale（UTF-8 locale ${a}，C locale ${ac}）"
     elif [ "$a" != "$b" ]; then
-        no "$label：init.sh $a（exit $r1）但 init.ps1 $b（exit $r2）"
+        no "${label}：init.sh ${a}（exit ${r1}）但 init.ps1 ${b}（exit ${r2}）"
     elif [ -n "$want" ] && [ "$a" != "$want" ]; then
-        no "$label：两边都$a，但应当$want"
+        no "${label}：两边都${a}，但应当$want"
     else
-        ok "$label：两边都$a"
+        ok "${label}：两边都$a"
     fi
 }
 

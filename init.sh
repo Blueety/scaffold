@@ -220,7 +220,7 @@ fi
 if ! git_init_err="$(git -C "$TARGET_DIR" init 2>&1 >/dev/null)"; then
     echo "错误: git init 失败"
     if [ -n "$git_init_err" ]; then printf '%s\n' "$git_init_err" | sed 's/^/  /'; fi
-    echo "项目文件已创建在 $TARGET_DIR，但没有初始化 git 仓库。"
+    echo "项目文件已创建在 ${TARGET_DIR}，但没有初始化 git 仓库。"
     echo "确认 git 已安装后重试: cd $TARGET_DIR && git init"
     exit 1
 fi
