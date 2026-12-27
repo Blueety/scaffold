@@ -42,6 +42,14 @@ subst() { # $1=文件 $2=sed 脚本
     sed "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"
 }
 
+drop_section() { # $1=文件 $2=节标题（不带 ## ）
+    awk -v t="## $2" '
+        $0 == t { skip = 1; next }
+        skip && /^## / { skip = 0 }
+        !skip { print }
+    ' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+
 has() { if printf '%s' "$2" | grep -qF -- "$1"; then ok "$3"; else no "$3"; dump_out "$2"; fi; }
 not() { if printf '%s' "$2" | grep -qF -- "$1"; then no "$3"; dump_out "$2"; else ok "$3"; fi; }
 
@@ -79,6 +87,10 @@ plan_text() {
     fi
     printf -- '- **相关文件**:\n  - src/a.sh\n'
     printf -- '- **验证命令**: `bash scripts/check-gates.sh`\n\n'
+    if [ "$tier" = "T2" ] || [ "$tier" = "T3" ]; then
+        printf '## 验证预算\n\n- **预估全量时长**: 8 分钟\n- **并行方式**: 4 路分片\n- **时间上限**: 15 分钟\n- **T3 选档理由**: %s\n\n' \
+            "$([ "$tier" = "T3" ] && printf '跨模块改动需要全量回归' || printf '不适用')"
+    fi
     printf '## 步骤\n\n| # | 步骤 | 文件范围 | 风险 | 验证 |\n|---|---|---|---|---|\n'
     printf '| 1 | 改 a | src/a.sh | 低 | 跑闸门 |\n\n'
     printf '## 预估 diff 范围\n\n- 新增文件: 无\n- 修改文件: src/a.sh\n- 删除文件: 无\n\n'
@@ -93,6 +105,7 @@ bugplan_text() {
     printf -- '- **目标**: 让 X 在 Y 时不再报错\n'
     printf -- '- **相关文件**:\n  - src/a.sh\n'
     printf -- '- **验证命令**: `bash scripts/check-gates.sh`\n\n'
+    printf '## 验证预算\n\n- **预估全量时长**: 8 分钟\n- **并行方式**: 4 路分片\n- **时间上限**: 15 分钟\n- **T3 选档理由**: 不适用\n\n'
     printf '## 步骤\n\n| # | 步骤 | 文件范围 | 风险 | 验证 |\n|---|---|---|---|---|\n'
     printf '| 1 | 改 a | src/a.sh | 低 | 跑闸门 |\n\n'
     printf '## 测试 Seam\n\n'
@@ -2203,11 +2216,18 @@ new_plan_text() {
     local weakest="${8-假设接口可用，猜错代价是改接口层}"
     local evidence="${9-}"
     local step1="${10-改 a}"
-    printf '<!-- gate\ntier: %s\ntype: feat\ntarget_delivery: %s\ntarget_verification: %s\nconfidence: %s\nrev: %s\n-->\n\n' \
+    printf '<!-- gate\ntier: %s\ntype: feat\ntarget_delivery: %s\ntarget_verification: %s\nconfidence: %s\nrev: %s\nverification_budget: yes\n-->\n\n' \
         "$tier" "$td" "$tv" "$conf" "$rev"
     printf '# 实施计划\n\n## 任务概要\n\n'
     printf -- '- **目标**: 做一个功能\n- **相关文件**:\n  - src/a.sh\n- **验证命令**: `bash scripts/check-gates.sh`\n'
     printf -- '- **最弱假设**: %s\n- **置信度证据**: %s\n\n' "$weakest" "$evidence"
+    if [ "$tier" = "T3" ]; then
+        printf '## 验证预算\n\n- **预估全量时长**: 12 分钟\n- **并行方式**: 4 路分片\n- **时间上限**: 20 分钟\n- **T3 选档理由**: 跨模块改动需要全量回归\n\n'
+    elif [ "$tier" = "T2" ]; then
+        printf '## 验证预算\n\n- **预估全量时长**: 8 分钟\n- **并行方式**: 4 路分片\n- **时间上限**: 15 分钟\n- **T3 选档理由**: 不适用\n\n'
+    else
+        printf '## 验证预算\n\n- **预估全量时长**: 不适用\n- **并行方式**: 不适用\n- **时间上限**: 不适用\n- **T3 选档理由**: 不适用\n\n'
+    fi
     printf '## 步骤\n\n| # | 步骤 | 文件范围 | 风险 | 验证 |\n|---|---|---|---|---|\n| 1 | %s | src/a.sh | 低 | 跑闸门 |\n\n' "$step1"
     printf '## 验收-证据映射表\n\n| 验收条目 | 证据方式 | 类型 |\n|---|---|---|\n%s\n\n' "$mapping"
     printf '## 测试 Seam\n\n## 用户路径走查\n\n- **执行者**: T2 审查者走\n- **用户入口**: README\n- **主要路径与预期**:\n  1. 打开 → 看到\n- **不适用理由或等价替代**: 无\n\n'
@@ -2217,7 +2237,7 @@ new_plan_text() {
 
 new_journal_text() {
     local status="${1:-DONE}" del="${2:-delivered}" ver="${3:-end_to_end}" wt="${4:-done}" br="${5:-}" rev="${6:-1}"
-    printf '<!-- gate\nstatus: %s\ncommit: abc1234\nrejections: 0\nwalkthrough: %s\ndelivery: %s\nverification: %s\nblocked_reason: %s\n-->\n\n' \
+    printf '<!-- gate\nstatus: %s\ncommit: abc1234\nrejections: 0\nwalkthrough: %s\ndelivery: %s\nverification: %s\nblocked_reason: %s\nverification_record: yes\n-->\n\n' \
         "$status" "$wt" "$del" "$ver" "$br"
     cat <<'MD'
 # 执行日志
@@ -2252,6 +2272,18 @@ new_journal_text() {
 - **不适用理由或等价替代**: 无
 - **结论**: 通过
 - **走查打回次数**: 0
+
+## 验证记录
+
+- **本轮全量次数**: 1
+- **各次全量耗时**: 8 分钟
+- **受影响集 / 单套耗时**: 2 分钟
+
+## 抖动登记
+
+| 套件 | 失败形态 | 单跑复现结果 | 处置 |
+|---|---|---|---|
+| 无 | — | — | — |
 
 ## 遇到的问题
 
@@ -2630,7 +2662,111 @@ out="$(run_full "$P")"; rc=$?
 [ "$rc" -ne 0 ] && ok "跨文件检查 awk 报错不再静默通过" || { no "跨文件检查 awk 报错应判失败"; dump_out "$out"; }
 has "跨文件一致性检查" "$out" "报出跨文件检查执行失败"
 
+echo "== V-plan-budget: T2 / T3 plan 缺验证预算打回，补齐放行 =="
+P="$TMP/vplan-budget"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+new_plan_text T2 > "$P/tasks/2026-01-01-t2/plan.md"
+drop_section "$P/tasks/2026-01-01-t2/plan.md" "验证预算"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "T2 plan 缺验证预算被拦" || { no "T2 plan 缺验证预算应被拦"; dump_out "$out"; }
+has "「## 验证预算」" "$out" "报出缺验证预算一节"
+new_plan_text T2 > "$P/tasks/2026-01-01-t2/plan.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "T2 plan 补齐验证预算放行" || { no "T2 plan 补齐验证预算应放行（实际 $rc）"; dump_out "$out"; }
+
+subst "$P/tasks/2026-01-01-t2/plan.md" 's/^- \*\*并行方式\*\*: .*/- **并行方式**: 不适用/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "T2 验证预算写「不适用」被拦" || { no "T2 验证预算写不适用应被拦"; dump_out "$out"; }
+has "「并行方式」" "$out" "报出并行方式不能写不适用"
+new_plan_text T2 > "$P/tasks/2026-01-01-t2/plan.md"
+
+awk '$0 ~ /^- \*\*并行方式\*\*: / { print "- **并行方式**:"; print "  - 不适用"; next } { print }' \
+    "$P/tasks/2026-01-01-t2/plan.md" > "$P/tasks/2026-01-01-t2/plan.md.tmp" \
+    && mv "$P/tasks/2026-01-01-t2/plan.md.tmp" "$P/tasks/2026-01-01-t2/plan.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "T2 验证预算换行列表写「不适用」被拦" || { no "T2 验证预算换行写不适用应被拦"; dump_out "$out"; }
+has "「并行方式」" "$out" "换行列表的「不适用」不算已填"
+new_plan_text T2 > "$P/tasks/2026-01-01-t2/plan.md"
+
+subst "$P/tasks/2026-01-01-t2/plan.md" 's/^verification_budget: yes$/verification_budget:/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "新格式 T2 plan 头块缺 verification_budget 值被拦" || { no "T2 plan 缺 verification_budget 值应被拦"; dump_out "$out"; }
+has "verification_budget" "$out" "报出 verification_budget 未填"
+new_plan_text T2 > "$P/tasks/2026-01-01-t2/plan.md"
+
+P="$TMP/vplan-t3"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+new_plan_text T3 > "$P/tasks/2026-01-01-t2/plan.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "T3 plan 写选档理由放行" || { no "T3 plan 写选档理由应放行（实际 $rc）"; dump_out "$out"; }
+subst "$P/tasks/2026-01-01-t2/plan.md" 's/^- \*\*T3 选档理由\*\*: .*/- **T3 选档理由**: 不适用/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "T3 plan 选档理由写不适用被拦" || { no "T3 plan 缺选档理由应被拦"; dump_out "$out"; }
+has "「T3 选档理由」" "$out" "报出 T3 必须写选全量理由"
+
+P="$TMP/vplan-t1"; new_project "$P" || { echo "建项目失败"; exit 2; }
+mkdir -p "$P/tasks/2026-01-01-t1"
+new_plan_text T1 > "$P/tasks/2026-01-01-t1/plan.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "T1 plan 验证预算写不适用放行" || { no "T1 验证预算可写不适用（实际 $rc）"; dump_out "$out"; }
+
+P="$TMP/vplan-legacy"; new_project "$P" || { echo "建项目失败"; exit 2; }
+mkdir -p "$P/tasks/2026-01-01-old"
+plan_text T2 > "$P/tasks/2026-01-01-old/plan.md"
+drop_section "$P/tasks/2026-01-01-old/plan.md" "验证预算"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "旧格式 T2 plan（无新键、无验证预算）豁免" || { no "旧格式 T2 plan 应豁免（实际 $rc）"; dump_out "$out"; }
+
+P="$TMP/vplan-main-legacy"; new_project "$P" || { echo "建项目失败"; exit 2; }
+mkdir -p "$P/tasks/2026-01-01-old"
+new_plan_text T2 > "$P/tasks/2026-01-01-old/plan.md"
+subst "$P/tasks/2026-01-01-old/plan.md" '/^verification_budget: yes$/d'
+drop_section "$P/tasks/2026-01-01-old/plan.md" "验证预算"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "基线 main 形态 T2 plan（有 target_*、无 verification_budget）豁免" || { no "基线 main 形态 T2 plan 应豁免（实际 $rc）"; dump_out "$out"; }
+
+echo "== V-journal-records: T2 journal 缺验证记录 / 抖动登记打回，补齐放行；旧格式豁免 =="
+P="$TMP/vjournal-records"; new_project "$P" || { echo "建项目失败"; exit 2; }
+seed_t2 "$P"
+drop_section "$P/tasks/2026-01-01-t2/journal.md" "验证记录"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "T2 journal 缺验证记录被拦" || { no "T2 journal 缺验证记录应被拦"; dump_out "$out"; }
+has "「## 验证记录」" "$out" "报出缺验证记录一节"
+new_journal_text > "$P/tasks/2026-01-01-t2/journal.md"
+drop_section "$P/tasks/2026-01-01-t2/journal.md" "抖动登记"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "T2 journal 缺抖动登记被拦" || { no "T2 journal 缺抖动登记应被拦"; dump_out "$out"; }
+has "「## 抖动登记」" "$out" "报出缺抖动登记一节"
+new_journal_text > "$P/tasks/2026-01-01-t2/journal.md"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "T2 journal 补齐验证记录与抖动登记放行" || { no "T2 journal 补齐两节应放行（实际 $rc）"; dump_out "$out"; }
+
+subst "$P/tasks/2026-01-01-t2/journal.md" 's/^verification_record: yes$/verification_record:/'
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -ne 0 ] && ok "T2 新格式 journal 收尾缺 verification_record 值被拦" || { no "T2 journal 缺 verification_record 值应被拦"; dump_out "$out"; }
+has "verification_record" "$out" "报出 verification_record 未填"
+
+P="$TMP/vjournal-legacy"; new_project "$P" || { echo "建项目失败"; exit 2; }
+mkdir -p "$P/tasks/2026-01-01-old"
+new_plan_text T2 > "$P/tasks/2026-01-01-old/plan.md"
+review_text > "$P/tasks/2026-01-01-old/review.md"
+new_journal_text > "$P/tasks/2026-01-01-old/journal.md"
+# 模拟存量 journal：新模板之前写的（无 verification_record 标记、无新增段落）
+subst "$P/tasks/2026-01-01-old/journal.md" '/^verification_record: yes$/d'
+drop_section "$P/tasks/2026-01-01-old/journal.md" "验证记录"
+drop_section "$P/tasks/2026-01-01-old/journal.md" "抖动登记"
+out="$(run_full "$P")"; rc=$?
+[ "$rc" -eq 0 ] && ok "T2 存量 journal（无 verification_record 键）豁免新段落" || { no "T2 存量 journal 应豁免（实际 $rc）"; dump_out "$out"; }
+
 echo "== T-docs: 模板与角色文件文档核对 =="
+has '## 验证预算' "$(cat "$TPL/tasks/_template/plan.md")" "plan 模板含验证预算节"
+has 'verification_budget:' "$(cat "$TPL/tasks/_template/plan.md")" "plan 模板含 verification_budget 新格式标记"
+has 'T3 选档理由' "$(cat "$TPL/tasks/_template/plan.md")" "plan 模板含 T3 选档理由字段"
+has 'verification_record:' "$(cat "$TPL/tasks/_template/journal.md")" "journal 模板含 verification_record 新格式标记"
+has '## 验证记录' "$(cat "$TPL/tasks/_template/journal.md")" "journal 模板含验证记录节"
+has '## 抖动登记' "$(cat "$TPL/tasks/_template/journal.md")" "journal 模板含抖动登记节"
+has '## 跑法声明' "$(cat "$TPL/docs/commands.md")" "commands 模板含四种跑法声明"
+has '重跑预算上限 2 次' "$(cat "$TPL/AGENTS.md")" "AGENTS 含全量重跑预算"
 has '## 范围对账' "$(cat "$TPL/tasks/_template/review.md")" "review 模板含范围对账节"
 has '## 范围对账' "$(cat "$TPL/skills/pre-review/SKILL.md")" "pre-review 含范围对账节"
 has 'scope_reconciled' "$(cat "$TPL/tasks/_template/review.md")" "review 模板含 scope_reconciled 新格式键"

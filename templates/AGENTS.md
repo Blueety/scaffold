@@ -36,6 +36,15 @@
 - Build: `<填写>`
 - Dev: `<填写>`
 
+## 验证与重跑
+
+- 验证失败先**只重跑失败项**并分类：真回归 / 抖动 / 环境问题——不要一看到红就重跑整轮。
+- 中间迭代只跑**受影响集**；**全量只在收尾跑一次**。
+- **全量重跑预算上限 2 次**：第 2 次仍失败必须停下来汇报并换策略（缩小范围、排查环境、修测试或升级给人），**禁止默默循环整轮重跑**。
+- 验证命令按 `docs/commands.md` 声明的四种跑法（受影响集 / 单套 / 全量 / 并行）及预期时长执行；项目没声明的，在 `plan` 阶段先补齐再实施。
+- `plan.md` 的「验证预算」（T2 / T3 必填；T0 / T1 可声明不适用）写清预估全量时长、并行方式、时间上限；超预算须升级汇报。局部 / UI 改动默认 T2 + 受影响集；选 T3 全量须在计划写理由。
+- 抖动**不许改阈值放水**：登记进 `journal.md` 的「抖动登记」，登记且单跑通过才可放行。
+
 ## 编码规范
 
 <!-- Standards 轴（skills/pre-review/SKILL.md）的「硬违规」只能引用写在这里的东西。
@@ -94,7 +103,8 @@
 - 收到审查意见后按 `skills/receiving-review/SKILL.md` 逐条处理：改 / 不改+理由 / 不接受+反证，**没有第四种**；不能静默跳过任何一条。
 - 验证通过后，运行 `git diff` 检查改动范围；审查时审查者贴 `git diff --stat` 做范围对账，逐项标计划内 / 计划外，计划外须有理由或打回。
 - 任务结束后：可复用的规则追加到 `docs/pitfalls.md`；符合 ADR 三条准入条件的决策写进 `docs/adr/NNNN-slug.md`。
-- 任务结束后：日志写进 `tasks/<日期>-<简述>/journal.md`，内容包括目标、主要提交的 SHA、改动文件清单、验证结果、用户路径走查、遇到的问题、下次注意什么、涉及的 ADR 编号、下一步、雾区变化、一致性走查、结束状态（12 节；新格式模板带 `walkthrough:` 以及 `delivery:` / `verification:` / `blocked_reason:` 键，闸门缺节或字段不一致会红；新模板从 T1 起就要 `delivery` / `verification` 双轴与「计划收尾 rev」，T2 / T3 再与 plan 目标对账；旧 journal 无新键按旧格式豁免，不要删新模板的键）。结束状态 / 主要提交 SHA / 被打回次数 / 走查结果 / 双轴状态写进文件顶部的 gate 头块（`status:` / `commit:` / `rejections:` / `walkthrough:` / `delivery:` / `verification:` / `blocked_reason:`），闸门只读那里；「下次注意什么」每条要有一行 `去向: docs` / `去向: adr` / `去向: memory` / `去向: journal`；「下一步」每条要有 `分级: 必须/建议` 与 `去向:`（DONE 时「必须」项的去向须是已建真实后续任务目录，不能是 `_template` / `_archive`）。`BLOCKED` / `NEEDS_CONTEXT` 时在头块填 `blocked_reason:` 并在正文写固定行 `恢复条件: ...`；收尾时在「## 结束状态」记下 `plan.md` 的 `rev` 与 worktree 清理结果。
+- 任务结束后：日志写进 `tasks/<日期>-<简述>/journal.md`，内容包括目标、主要提交的 SHA、改动文件清单、验证结果、用户路径走查、验证记录、抖动登记、遇到的问题、下次注意什么、涉及的 ADR 编号、下一步、雾区变化、一致性走查、结束状态（14 节：12 个固定节 + `## 验证记录` / `## 抖动登记`；新格式模板带 `walkthrough:` / `verification_record:` 以及 `delivery:` / `verification:` / `blocked_reason:` 键，闸门缺节或字段不一致会红；新模板从 T1 起就要 `delivery` / `verification` 双轴与「计划收尾 rev」，T2 / T3 再与 plan 目标对账；旧 journal 无新键按旧格式豁免，不要删新模板的键）。结束状态 / 主要提交 SHA / 被打回次数 / 走查结果 / 双轴状态写进文件顶部的 gate 头块（`status:` / `commit:` / `rejections:` / `walkthrough:` / `delivery:` / `verification:` / `blocked_reason:` / `verification_record:`），闸门只读那里；「下次注意什么」每条要有一行 `去向: docs` / `去向: adr` / `去向: memory` / `去向: journal`；「下一步」每条要有 `分级: 必须/建议` 与 `去向:`（DONE 时「必须」项的去向须是已建真实后续任务目录，不能是 `_template` / `_archive`）。`BLOCKED` / `NEEDS_CONTEXT` 时在头块填 `blocked_reason:` 并在正文写固定行 `恢复条件: ...`；收尾时在「## 结束状态」记下 `plan.md` 的 `rev` 与 worktree 清理结果。
+- **验证成本治理的闸门字段**（与走查表头同一套豁免）：`plan.md` 头块有 `verification_budget:` 键时是验证预算新格式——T2 / T3 必须有「## 验证预算」（预估全量时长 / 并行方式 / 时间上限非空，T3 还须非「不适用」的「T3 选档理由」），T0 / T1 可写「不适用」；`journal.md` 头块有 `verification_record:` 键时是验证记录新格式——T2 / T3 必须有「## 验证记录」「## 抖动登记」两节且非空。头块没有对应键的旧 plan / 旧 journal 按旧格式豁免；不要删新模板的键。
 
 ## 项目约定
 

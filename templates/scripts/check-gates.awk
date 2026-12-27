@@ -39,10 +39,10 @@ BEGIN {
 
     # gate 头块：每类文件只认自己被查的那几个键。键名与值域都是封闭集合。
     # review.md 只有范围对账的新格式标记键（旧 review 没有这个键时按旧格式豁免）。
-    GATE_ALLOWED["plan"]    = " tier type target_delivery target_verification confidence rev "
+    GATE_ALLOWED["plan"]    = " tier type target_delivery target_verification confidence rev verification_budget "
     GATE_ALLOWED["prd"]     = " tier "
     GATE_ALLOWED["slice"]   = " tier type status commit delivery verification "
-    GATE_ALLOWED["journal"] = " status commit rejections walkthrough delivery verification blocked_reason "
+    GATE_ALLOWED["journal"] = " status commit rejections walkthrough delivery verification blocked_reason verification_record "
     GATE_ALLOWED["review"]  = " scope_reconciled "
 
     # 断链检查只认这些扩展名。见 emit_link 里的说明。
@@ -339,6 +339,8 @@ function gate_hint(kind, k) {
     if (k == "confidence") return "plausible"
     if (k == "rev") return "1"
     if (k == "scope_reconciled") return "yes"
+    if (k == "verification_budget") return "yes"
+    if (k == "verification_record") return "yes"
     if (k == "blocked_reason") return "needs_user"
     return "0"
 }
@@ -367,6 +369,8 @@ function gate_value_ok(kind, k, v) {
         return v == "speculative" || v == "plausible" || v == "validated" || v == "verified"
     if (k == "rev") return v ~ /^[1-9][0-9]*$/
     if (k == "scope_reconciled") return v == "yes"
+    if (k == "verification_budget") return v == "yes"
+    if (k == "verification_record") return v == "yes"
     if (k == "blocked_reason")
         return v == "waiting_on" || v == "needs_user" || v == "cannot_complete"
     return 0
@@ -552,6 +556,37 @@ function field_inline_value(lbl,   i, v) {
 function field_real(lbl) {
     return real_value(field_inline_value(lbl))
 }
+# 剥掉列表符 / 编号（换行写的字段值也要按同一口径判）。
+function strip_list_marker(s) {
+    sub(/^[-*+][ \t]+/, "", s)
+    sub(/^[0-9]+[.)][ \t]*/, "", s)
+    sub(/^[0-9]+、[ \t]*/, "", s)
+    return s
+}
+# 「不适用」在可选字段里合法；必填字段里不算填写。
+function value_is_na(s,   t) {
+    t = trim(s)
+    t = strip_list_marker(t)
+    t = trim(t)
+    gsub(/`/, "", t)
+    t = tolower(t)
+    return (t == "不适用" || t == "不适用。" || t == "n/a" || t == "na" || t == "none")
+}
+# 字段的实质值：同行有值就用同行，否则看字段块正文（换行写法也认）。
+function field_real_any(lbl,   v, n, i, l) {
+    v = field_inline_value(lbl)
+    if (real_value(v)) return v
+    n = field_block(lbl)
+    for (i = 2; i <= n; i++) {
+        l = B[i]
+        sub(/<!--.*-->/, "", l)
+        l = trim(l)
+        l = strip_list_marker(l)
+        l = trim(l)
+        if (real_value(l)) return l
+    }
+    return ""
+}
 # 节里有没有非占位内容（列表符剥掉后「无」不算）。
 function section_has_real(want,   t, n, i, l, g, A) {
     t = section_text(want)
@@ -570,6 +605,14 @@ function section_has_real(want,   t, n, i, l, g, A) {
     }
     return 0
 }
+# 节存在且去掉空白后还有内容（不评价内容是不是「无」——多节允许显式写「无」）。
+function section_nonempty(want,   t) {
+    if (!has_section(want)) return 0
+    t = section_text(want)
+    gsub(/[ \t\r\n]/, "", t)
+    return (t != "")
+}
+
 # 节里有没有除字段标签 / 占位符 / 空行以外的真实内容。
 # 与 section_has_real 的区别：字段行 `- **标签**: 值` 只看冒号后的值；
 # 模板里空着的字段标签 + 下一行 <...> 占位符不算内容。
@@ -625,7 +668,7 @@ function risk_accepted(   sec, n, i, l, rest, p, who, date, A) {
     return 0
 }
 function plan_new_format() {
-    return ("target_delivery" in GATE_PRESENT) || ("target_verification" in GATE_PRESENT) || ("confidence" in GATE_PRESENT) || ("rev" in GATE_PRESENT)
+    return ("target_delivery" in GATE_PRESENT) || ("target_verification" in GATE_PRESENT) || ("confidence" in GATE_PRESENT) || ("rev" in GATE_PRESENT) || ("verification_budget" in GATE_PRESENT)
 }
 function slice_new_format() {
     return ("delivery" in GATE_PRESENT) || ("verification" in GATE_PRESENT)
@@ -985,7 +1028,7 @@ function related_has_path(   i, n, out) {
     return 0
 }
 
-function plan_check(   tier, type, n, filled, hy, t, step1) {
+function plan_check(   tier, type, n, filled, hy, t, step1, bl) {
     # 档位与类型只从 gate 头块读（gate_check 已经验过值域）。
     gate_check("plan")
     if (!has_section("任务概要")) { V("缺「## 任务概要」一节"); return }
@@ -1052,6 +1095,32 @@ function plan_check(   tier, type, n, filled, hy, t, step1) {
 
     # ---- 新增字段（旧 plan 没有新键时整体豁免） ----
     if (!plan_new_format()) return
+    # 验证预算：只在 `verification_budget:` 标记存在时查（与 walkthrough / verification_record
+    # 同一种表头豁免机制）；没有这个键的旧 plan（含基线 main 上已带 target_* 的）整体豁免。
+    if ("verification_budget" in GATE_PRESENT) {
+        if (tier != "" && gate_value("verification_budget") == "" && !("verification_budget" in GATE_BADVAL))
+            V("档位已声明，但头块 `verification_budget:` 没填 —— 验证预算的新格式标记写 `verification_budget: yes`")
+        if (tier == "T2" || tier == "T3") {
+            if (!has_section("验证预算")) {
+                V("T2 / T3 缺「## 验证预算」一节（必填：预估全量时长 / 并行方式 / 时间上限；T0 / T1 可写不适用）")
+            } else {
+                bl = field_real_any("预估全量时长")
+                if (bl == "" || value_is_na(bl))
+                    V("T2 / T3 的「验证预算」缺「预估全量时长」（填实际预估，不能留空或写不适用）")
+                bl = field_real_any("并行方式")
+                if (bl == "" || value_is_na(bl))
+                    V("T2 / T3 的「验证预算」缺「并行方式」（填实际并行方式，不能留空或写不适用）")
+                bl = field_real_any("时间上限")
+                if (bl == "" || value_is_na(bl))
+                    V("T2 / T3 的「验证预算」缺「时间上限」（填时间上限，不能留空或写不适用）")
+                if (tier == "T3") {
+                    bl = field_real_any("T3 选档理由")
+                    if (bl == "" || value_is_na(bl))
+                        V("T3 的「验证预算」缺「T3 选档理由」—— 说明为什么必须全量而不是默认的 T2 + 受影响集")
+                }
+            }
+        }
+    }
     if (gate_value("rev") == "")
         V("plan 头块 `rev:` 未填（初始写 1，每次修订 +1）")
     else if (gate_value("rev") + 0 > 1 && !section_has_real("修订记录"))
@@ -1370,6 +1439,9 @@ function journal_check(   i, missing, end_state, verify, changed, wt_present, wt
             V("用户路径走查未通过（walkthrough: failed）时结束状态不许写 DONE 或 DONE_WITH_CONCERNS —— 只许 BLOCKED / NEEDS_CONTEXT，或修复后重走")
     }
     if (end_state == "") return
+
+    if ("verification_record" in GATE_PRESENT && gate_value("verification_record") == "" && !("verification_record" in GATE_BADVAL))
+        V("结束状态已填，但头块 `verification_record:` 没填 —— 验证记录/抖动登记的新格式标记写 `verification_record: yes`")
 
     # ---- 新增字段（旧 journal 没有 delivery / verification / blocked_reason 键时整体豁免） ----
     jnew = journal_new_format()
@@ -2036,9 +2108,10 @@ function next_mentions_slice(txt, prefix, name,   n, i, l, A) {
     return 0
 }
 
-function task_check_begin(   fi, file, base, i, j, n, nr, k, d, val, pref, num, below, anywt, has_cancel, ok, found, kw, msg, D, done_pair) {
+function task_check_begin(   fi, file, base, i, j, n, nr, k, d, val, pref, num, below, anywt, has_cancel, ok, found, kw, msg, D, done_pair, J_NEWREC, J_VREC, J_FL) {
     P_HAS = 0; J_HAS = 0; S_N = 0; A_N = 0
     P_NEW = 0; J_NEW = 0; P_WU = 0
+    J_NEWREC = 0; J_VREC = 0; J_FL = 0
     fpath = (fpath == "" ? "." : fpath)
     for (fi = 1; fi < ARGC; fi++) {
         file = ARGV[fi]
@@ -2047,7 +2120,7 @@ function task_check_begin(   fi, file, base, i, j, n, nr, k, d, val, pref, num, 
         task_load(file)
         if (base == "plan.md") {
             P_HAS = 1; P_FILE = file
-            P_NEW = ("target_delivery" in TP) || ("target_verification" in TP) || ("confidence" in TP) || ("rev" in TP)
+            P_NEW = ("target_delivery" in TP) || ("target_verification" in TP) || ("confidence" in TP) || ("rev" in TP) || ("verification_budget" in TP)
             P_TIER = TH["tier"]
             P_TD = TH["target_delivery"]
             P_TV = TH["target_verification"]
@@ -2069,6 +2142,9 @@ function task_check_begin(   fi, file, base, i, j, n, nr, k, d, val, pref, num, 
             J_WORKCLEAN = field_real("worktree 清理") ? 1 : 0
             J_REV = field_value("计划收尾 rev")
             gsub(/[ \t`]/, "", J_REV)
+            J_NEWREC = ("verification_record" in TP)
+            J_VREC = section_nonempty("验证记录") ? 1 : 0
+            J_FL = section_nonempty("抖动登记") ? 1 : 0
         } else if (base ~ /^[0-9][0-9]?[-_].*\.md$/) {
             S_N++; i = S_N
             S_FILE[i] = file
@@ -2111,6 +2187,17 @@ function task_check_begin(   fi, file, base, i, j, n, nr, k, d, val, pref, num, 
                 }
             }
         }
+    }
+
+    # T2 / T3 新格式 journal 必须有验证记录（验证成本）与抖动登记段落。
+    # 新格式判定沿用 walkthrough 的豁免方式：头块有 verification_record 键才算新格式；
+    # 没有这个键的存量 journal 整体豁免，不因升级闸门被打红。
+    if (P_HAS && J_HAS && J_NEWREC && (P_TIER == "T2" || P_TIER == "T3")) {
+        fpath = J_FILE
+        if (!J_VREC)
+            V("T2 / T3 任务的 journal.md 缺「## 验证记录」一节（或该节为空）—— 记录本轮验证成本：全量次数 / 各次耗时")
+        if (!J_FL)
+            V("T2 / T3 任务的 journal.md 缺「## 抖动登记」一节（或该节为空）—— 套件 / 失败形态 / 单跑复现结果 / 处置（抖动不许改阈值放水）")
     }
 
     # plan 双轴目标 vs journal 双轴
