@@ -12,7 +12,7 @@
 - `init.sh` / `init.ps1` —— 两个平台各一份生成器，**必须等价**。
 - `scripts/check-tree.ps1` —— 本仓库自己的自检器（**不随项目分发**）。校验 `CONTRIBUTING.md` 里的树 == `templates/` == 两个脚本的真实产物，且逐字节相同。
 - `scripts/scaffold-update.sh` —— 把脚手架更新推到**已生成的项目**里：逐文件三方合并（项目现状 / 生成时的旧模板 / 当前模板），保留本地改动，冲突写标记并返回 1（**不随项目分发**；bash 4+）。配套 `scaffold-update.ps1`（Windows 入口，纯 ASCII）与 `fixtures/update-test.sh`（更新器验收）、`fixtures/name-test.sh`（两个 init 脚本的项目名接受集必须一致）。`fixtures/gate-test.sh` 是闸门检查器的验收（对抗性变体、review 字段契约、计划范围归属、环境提示、gate 头块的语法与取值、journal 走查形式与旧格式豁免、去向右值与旧箭头废除、prd 档位可选、行尾 CR 不改变结论、规模底线含跨提交累计、空索引豁免与模板目录排除 / 模块表一格多路径 / 文档断链、gitignore、产物与后缀解析 / ADR 互链 / 决策锚点 / seam 措辞一致性 / 目标必填 / 纯重命名豁免 / 拍平归档 / journal 去向 / 增量依赖映射与缓存失效、超时与进程组清理、总预算、80% 提示、gate.conf 配置解析与钩子分工；以及条件层：画像键校验 / 漂移警告与带到期复查的豁免 / 旧项目无画像只查核心层 / 发布影响·数据影响·非功能预算·并行评估 / 发布记录冒烟 / 依赖登记对应 lockfile / 安全审查 / CI 兜底 / 敏感路径强制 T2 独立审查与画像留痕 / 事故复盘）。
-- `fixtures/profile-test.sh` —— 条件层的端到端验收（自用工具 / 线上服务 / 对外库三种画像走真实闸门：默认最轻、缺必填打回、合规放行；存量项目无画像只查核心层；scaffold-update 同步旧项目带入画像且不覆盖用户画像）。
+- `fixtures/profile-test.sh` —— 条件层的端到端验收（自用工具 / 线上服务 / 对外库三种画像走真实闸门：默认最轻、缺必填打回、合规放行；存量项目无画像只查核心层；scaffold-update 同步旧项目带入画像且不覆盖用户画像）。旧项目同步一节调用需要 bash 4+ 的 `scaffold-update.sh`：macOS 只有系统 bash 3.2 时显式 skip，更新器本身由 Linux / Windows CI 的 `update-test.sh` 覆盖。
 - `.githooks/pre-commit` —— 提交前自动跑上面那个自检器（全量）。
 - `README.md` —— 面向使用者：三段话、一条命令、跟 Agent 说什么、三件容易踩的事。维护细节不在这里。
 - `INTRO.md` —— 给第一次接触的人看的介绍：解决什么问题、四段流程全景图、一个任务走一遍、四道闸门、关键取舍、不适用场景。

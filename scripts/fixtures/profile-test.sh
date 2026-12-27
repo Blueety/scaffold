@@ -25,10 +25,12 @@ trap 'rm -rf "$TMP"' EXIT
 pass=0; fail=0
 ok()  { printf '  ok   %s\n' "$1"; pass=$((pass + 1)); }
 no()  { printf '  FAIL %s\n' "$1"; fail=$((fail + 1)); }
+skip() { printf '  skip %s\n' "$1"; }
 has() { if printf '%s' "$2" | grep -qF -- "$1"; then ok "$3"; else no "$3"; printf '    --- 输出 ---\n'; printf '%s\n' "$2" | sed -n '1,40p' | sed 's/^/    | /'; printf '    --- 结束 ---\n'; fi; }
 not() { if printf '%s' "$2" | grep -qF -- "$1"; then no "$3"; else ok "$3"; fi; }
 subst() { sed "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
-drop_section() { awk -v t="## $2" '$0 == t { skip = 1; next } skip && /^## / { skip = 0 } !skip { print }' "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
+# macOS 自带的 BWK awk 在 UTF-8 locale 下比较中文会误判相等（见 check-gates.sh），按字节比。
+drop_section() { LC_ALL=C awk -v t="## $2" '$0 == t { skip = 1; next } skip && /^## / { skip = 0 } !skip { print }' "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 
 new_proj() { # $1=目标目录
     local d="$1"
@@ -460,6 +462,27 @@ out="$(run_gate "$P")"; rc=$?
 has "未找到 docs/project-profile.md" "$out" "提示补画像（不拦截）"
 
 echo "== 5. scaffold-update 同步旧项目：带入画像且不覆盖用户画像 =="
+# scaffold-update.sh 是维护者工具，用了关联数组，要求 bash 4+；macOS 自带 bash 3.2。
+# 有 bash 4+ 就照常验；没有就明确跳过本节（更新器验收由 update-test.sh 在
+# Windows / Linux CI 覆盖），不能把「环境没有 bash 4」记成产品失败。
+find_bash4() {
+    local cand path ver
+    for cand in "${BASH:-}" bash bash4 /opt/homebrew/bin/bash /usr/local/bin/bash; do
+        [ -n "$cand" ] || continue
+        case "$cand" in
+            /*) [ -x "$cand" ] && path="$cand" || continue ;;
+            *) path="$(command -v "$cand" 2>/dev/null || true)"; [ -n "$path" ] || continue ;;
+        esac
+        ver="$("$path" -c 'printf "%s" "${BASH_VERSINFO[0]:-0}"' 2>/dev/null || true)"
+        case "$ver" in ''|*[!0-9]*) continue ;; esac
+        if [ "$ver" -ge 4 ]; then printf '%s\n' "$path"; return 0; fi
+    done
+    return 1
+}
+B4="$(find_bash4 || true)"
+if [ -z "$B4" ]; then
+    skip "scaffold-update 需要 bash 4+（当前 ${BASH_VERSION:-未知}，macOS 自带 bash 3.2）—— 更新器验收见 scripts/fixtures/update-test.sh（Windows / Linux CI）"
+else
 SCAF="$TMP/scaf"
 mkdir -p "$SCAF/scripts"
 cp -r "$TPL" "$SCAF/templates"
@@ -488,7 +511,7 @@ rm -rf "$SCAF/templates"
 cp -r "$TPL" "$SCAF/templates"
 git -C "$SCAF" add -A >/dev/null 2>&1
 git -C "$SCAF" -c user.email=t@t -c user.name=t commit -qm new >/dev/null 2>&1
-out="$("$B" "$SCAF/scripts/scaffold-update.sh" "$OLD" --write 2>&1)"; rc=$?
+out="$("$B4" "$SCAF/scripts/scaffold-update.sh" "$OLD" --write 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && ok "scaffold-update 同步旧项目成功" || { no "scaffold-update 应成功（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,60p'; }
 has "新增   docs/project-profile.md" "$out" "同步带入画像文件"
 if [ -f "$OLD/docs/project-profile.md" ] && grep -qx 'online_service: no' "$OLD/docs/project-profile.md"; then
@@ -507,12 +530,13 @@ fi
 subst "$OLD/docs/project-profile.md" 's/^online_service: no$/online_service: yes/'
 ( cd "$OLD" && git add -A >/dev/null 2>&1 &&
   git -c user.email=t@t -c user.name=t -c core.hooksPath=/dev/null commit -qm profile >/dev/null 2>&1 )
-out="$("$B" "$SCAF/scripts/scaffold-update.sh" "$OLD" --write 2>&1)"; rc=$?
+out="$("$B4" "$SCAF/scripts/scaffold-update.sh" "$OLD" --write 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && ok "二次同步成功" || { no "二次同步应成功（实际 ${rc}）"; }
 if grep -qx 'online_service: yes' "$OLD/docs/project-profile.md"; then ok "用户填过的画像未被覆盖"; else no "用户画像被同步覆盖了"; fi
 # 同步后新闸门能在项目里跑（此时画像存在、全部新文档/CI 已就位）
 out="$(run_gate "$OLD")"; rc=$?
 [ "$rc" -eq 0 ] && ok "同步后的老项目闸门全绿" || { no "同步后老项目闸门应全绿（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,60p'; }
+fi
 
 printf '\n结果: PASS %d / FAIL %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

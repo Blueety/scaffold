@@ -1144,9 +1144,15 @@ emit_violations() {
     violations=$((violations + n))
 }
 
+# 判定器里大量用 `==` / `!=` 对比中文字段值（「无」「不适用」「是否发版」等）。
+# macOS 自带的 BWK awk（awk version 20200816）在 UTF-8 locale 下把多字节字符当零权重
+# 比较：`"月謝" == "交通費"` 也返回真，于是中文值会被误判成占位符 / 空值 / 命中。
+# 所以所有读项目内容的 awk 一律带 LC_ALL=C，按字节比——C locale 下各平台结论一致，
+# 不是只绕 macOS。这与 check_links / check_doc_counts / 债务检查早就在做的口子相同。
+#
 # $1 = 判定种类（plan / prd / journal / slice / review / profile / postmortem），$2 = 文件
 run_check() {
-    emit_violations "$(awk -v kind="$1" -v fpath="$2" \
+    emit_violations "$(LC_ALL=C awk -v kind="$1" -v fpath="$2" \
         -v today="$TODAY" -v prof_exists="$PROFILE_EXISTS" \
         -v prof_online="$PROFILE_ONLINE" -v prof_data="$PROFILE_DATA" \
         -v prof_auth="$PROFILE_AUTH" -v prof_release="$PROFILE_RELEASE" \
@@ -1179,7 +1185,7 @@ check_task_cross() {
         files+=("$f")
     done
     [ "${#files[@]}" -gt 0 ] || return 0
-    out="$(awk -v kind=task -v fpath="$d" -f "$AWK_PROG" "${files[@]}" 2>&1)" || rc=$?
+    out="$(LC_ALL=C awk -v kind=task -v fpath="$d" -f "$AWK_PROG" "${files[@]}" 2>&1)" || rc=$?
     if [ "$rc" -ne 0 ]; then
         fail "跨文件一致性检查（${d}）执行失败：awk 退出码 $rc —— $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
         return
@@ -1292,7 +1298,7 @@ check_links() {
     # gawk 会把它编码成 U+00E6（`æ`），中文路径就再也对不上了。C locale 下按字节输出。
     done < "$(LC_ALL=C awk -v kind=links -f "$AWK_PROG" "${files[@]}" 2>/dev/null | sort -u | feed)" > "$refs_tmp"
 
-    out="$(awk -F'\t' -v idx="$idx_tmp" '
+    out="$(LC_ALL=C awk -F'\t' -v idx="$idx_tmp" '
         BEGIN {
             while ((getline l < idx) > 0) {
                 if (l == "") continue
@@ -1330,7 +1336,7 @@ check_adr() {
         [ -f "$p" ] && adrs+=("$p")
     done
     [ "${#adrs[@]}" -gt 0 ] || return 0
-    emit_violations "$(awk -v kind=adr -f "$AWK_PROG" "${adrs[@]}" 2>/dev/null)"
+    emit_violations "$(LC_ALL=C awk -v kind=adr -f "$AWK_PROG" "${adrs[@]}" 2>/dev/null)"
 }
 
 # 代码里的决策锚点：`# 决策: ADR-0003`（`//` 同理）。
@@ -1595,7 +1601,7 @@ check_review_by_scope() {
             while IFS= read -r rel; do
                 rel="${rel%$CR}"
                 [ -n "$rel" ] && rels+=("$rel")
-            done < "$(printf '%s\n' "$v" | awk -v kind=related -f "$AWK_PROG" - 2>/dev/null | feed)"
+            done < "$(printf '%s\n' "$v" | LC_ALL=C awk -v kind=related -f "$AWK_PROG" - 2>/dev/null | feed)"
         done
         [ "${#rels[@]}" -gt 0 ] || continue
         if [ -n "$entry_file" ]; then
@@ -1925,7 +1931,7 @@ MODULE_ROOT="${MODULE_ROOT:-src}"
 # 表本身的解析在 check-gates.awk 的 kind=modules 里——和逐文件检查共用同一套
 # 注释剥离，省得两处对「注释算不算内容」有不同看法。
 declared_module_paths() {
-    awk -v kind=modules -f "$AWK_PROG" "$1" | sort -u
+    LC_ALL=C awk -v kind=modules -f "$AWK_PROG" "$1" | sort -u
 }
 
 # 目录与路径的**存在性**以工作区为准，不取索引：索引里没有「空目录」这个概念，
@@ -1975,7 +1981,7 @@ arch_module_dirs() {
     fi
     # 交集在 awk 里做：`find` 给真实存在的直接子目录，`ls-files` 给有内容的路径。
     # `mr` 为空或 `.` 时没有前缀可切，直接取第一段（模块根本身就是仓库根）。
-    awk -v mr="$mr" -v fold="$fold" -v dfile="$t/dirs" '
+    LC_ALL=C awk -v mr="$mr" -v fold="$fold" -v dfile="$t/dirs" '
         FILENAME == dfile { want[$0] = 1; next }
         {
             p = $0
@@ -2296,7 +2302,7 @@ check_hooks_config() {
     esac
     for f in .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push; do
         [ -f "$root/$f" ] || continue
-        if [ -n "$(git -C "$root" ls-files -s -- "$f" 2>/dev/null | awk '$1 != "100755"')" ]; then
+        if [ -n "$(git -C "$root" ls-files -s -- "$f" 2>/dev/null | LC_ALL=C awk '$1 != "100755"')" ]; then
             fail "$f 在索引里不是可执行文件（100755）—— clone 到 Linux / macOS 后 git 会静默跳过这个钩子。跑 \`git update-index --chmod=+x $f\`"
         fi
     done
@@ -2414,7 +2420,7 @@ is_sensitive_path() {
 # 读取 `## 豁免` 段里的某条项：输出 active / expired / invalid / none。
 profile_exemption_state() { # $1=file $2=signal $3=today
     [ -f "$1" ] || { printf 'none'; return 0; }
-    awk -v sig="$2" -v today="$3" '
+    LC_ALL=C awk -v sig="$2" -v today="$3" '
         function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
         function evaluate() {
             if (item != sig || state == "active") return
@@ -2510,7 +2516,7 @@ check_profile_item() {
         note "未找到 docs/project-profile.md：只查核心层，条件层未启用（存量项目不拦截）。建议补画像（新模板随同步带入），填四项 yes/no 后启用对应条件层。"
         return 0
     fi
-    emit_violations "$(awk -v kind=profile -v fpath="docs/project-profile.md" -v today="$TODAY" -f "$AWK_PROG" docs/project-profile.md 2>/dev/null)"
+    emit_violations "$(LC_ALL=C awk -v kind=profile -v fpath="docs/project-profile.md" -v today="$TODAY" -f "$AWK_PROG" docs/project-profile.md 2>/dev/null)"
     if [ "$PROFILE_DATA" != "yes" ] && signal_migration_present; then
         drift_note migration "检测到迁移 / 表结构文件，但画像 existing_data 是 no"
     fi
@@ -2616,7 +2622,7 @@ load_task_triggers() { # $1=plan file
         path_is_release_trigger "$p" && CUR_TRIG_RELEASE=1
         path_is_auth_trigger "$p" && CUR_TRIG_AUTH=1
         path_is_nonfunc_trigger "$p" && CUR_TRIG_NONFUNC=1
-    done < "$(awk -v kind=related -f "$AWK_PROG" "$1" 2>/dev/null | feed)"
+    done < "$(LC_ALL=C awk -v kind=related -f "$AWK_PROG" "$1" 2>/dev/null | feed)"
     return 0
 }
 
@@ -2680,14 +2686,14 @@ check_sensitive() {
                     while IFS= read -r rel; do
                         rel="${rel%$CR}"
                         [ -n "$rel" ] && rels+=("$rel")
-                    done < "$(awk -v kind=related -f "$AWK_PROG" "$tmpf" 2>/dev/null | feed)"
+                    done < "$(LC_ALL=C awk -v kind=related -f "$AWK_PROG" "$tmpf" 2>/dev/null | feed)"
                 fi
             done
             if [ -f "$root/$d/plan.md" ]; then
                 while IFS= read -r rel; do
                     rel="${rel%$CR}"
                     [ -n "$rel" ] && rels+=("$rel")
-                done < "$(awk -v kind=related -f "$AWK_PROG" "$root/$d/plan.md" 2>/dev/null | feed)"
+                done < "$(LC_ALL=C awk -v kind=related -f "$AWK_PROG" "$root/$d/plan.md" 2>/dev/null | feed)"
             fi
             for rel in ${rels[@]+"${rels[@]}"}; do
                 rel="${rel%/}"
@@ -2832,7 +2838,7 @@ read_cache_meta() { # $1=meta file; sets META_FP / META_TREE / META_REASON
 
 scope_cache_valid() { # $1=file
     [ -f "$1" ] || return 1
-    awk -F '\t' '
+    LC_ALL=C awk -F '\t' '
         BEGIN { ok = 1 }
         NR == 1 { if ($0 != "format=1") ok = 0; next }
         NR == 2 { if ($0 != "complete=1") ok = 0; next }

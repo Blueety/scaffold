@@ -43,7 +43,7 @@ subst() { # $1=文件 $2=sed 脚本
 }
 
 drop_section() { # $1=文件 $2=节标题（不带 ## ）
-    awk -v t="## $2" '
+    LC_ALL=C awk -v t="## $2" '
         $0 == t { skip = 1; next }
         skip && /^## / { skip = 0 }
         !skip { print }
@@ -1504,11 +1504,11 @@ if [ -z "$bad" ]; then ok "模板里的字段行只用半角冒号、标签后�
 else no "模板里有非规范字段行：$bad"; fi
 # 2) 行为级：按各自的 kind 判一遍，不许出现「写法不对」
 for k in plan prd journal slice review; do
-    out="$( cd "$REPO" && awk -v kind="$k" -v fpath="$k.md" \
+    out="$( cd "$REPO" && LC_ALL=C awk -v kind="$k" -v fpath="$k.md" \
             -f templates/scripts/check-gates.awk "templates/tasks/_template/$k.md" 2>&1 )"
     not "写法不对" "$out" "模板 $k.md 自身没有写法违规"
 done
-out="$( cd "$REPO" && awk -v kind=profile -v fpath=profile.md \
+out="$( cd "$REPO" && LC_ALL=C awk -v kind=profile -v fpath=profile.md \
         -f templates/scripts/check-gates.awk "templates/docs/project-profile.md" 2>&1 )"
 not "写法不对" "$out" "模板 project-profile.md 自身没有写法违规"
 not "画像缺键" "$out" "模板 project-profile.md 四键齐全"
