@@ -6,6 +6,7 @@ walkthrough:
 delivery:
 verification:
 blocked_reason:
+verification_record:
 -->
 
 # 执行日志
@@ -18,6 +19,8 @@ blocked_reason:
      `verification:` ∈ unchecked / isolated / end_to_end；
      `blocked_reason:` ∈ waiting_on / needs_user / cannot_complete（仅 status 为 BLOCKED / NEEDS_CONTEXT 时必填，
        并在正文写一行 `恢复条件: ...`）。
+     `verification_record:` ∈ yes（新格式标记：有「## 验证记录」「## 抖动登记」两节；旧 journal 没有这个键时
+       按旧格式豁免）。
      头块里留空 = 还没填；写歪了闸门会报违规并给出正确写法。
      一致性：DONE ⇒ delivery=delivered 且 verification≠unchecked；
      DONE_WITH_CONCERNS ⇒ delivery=partial 或 verification=isolated / unchecked；
@@ -27,7 +30,7 @@ blocked_reason:
      `walkthrough: failed` 时 `status` 不许写 DONE / DONE_WITH_CONCERNS，只许 BLOCKED / NEEDS_CONTEXT。
      `rejections:` 仍只数 `review.md`「逐条处理」条目数；走查打回单独记在下面的
      「走查打回次数」，不混进来。
-     不要删 `walkthrough:` / `delivery:` / `verification:` / `blocked_reason:` 键——旧 journal 靠
+     不要删 `walkthrough:` / `delivery:` / `verification:` / `blocked_reason:` / `verification_record:` 键——旧 journal 靠
      「没有这些新键」被识别为旧格式并整体豁免；删键等于把自己伪装成旧格式。 -->
 
 > 由 Agent 在任务结束时填写。新会话接手时先读这份日志，不用从头解释。
@@ -85,6 +88,26 @@ blocked_reason:
 - **不适用理由或等价替代**: <无 / 理由 / CLI 或 API 等价命令>
 - **结论**: <通过 / 未通过>
 - **走查打回次数**: 0
+
+## 验证记录
+
+<!-- 记录本轮验证成本（全量跑了几次、各多久；受影响集 / 单套也记关键耗时）。
+     抖动不许改阈值放水；登记且单跑通过才可放行。
+     T2 / T3 必填；T1 可写「不适用」。 -->
+
+- **本轮全量次数**: 0
+- **各次全量耗时**: 无
+- **受影响集 / 单套耗时**: 无
+
+## 抖动登记
+
+<!-- 套件名 / 失败形态 / 单跑复现结果 / 处置。没有抖动写「无」。
+     抖动不许通过放宽阈值、删断言、延长超时来放水；必须登记、单跑通过才可放行。
+     T2 / T3 必填；T1 可写「不适用」。 -->
+
+| 套件 | 失败形态 | 单跑复现结果 | 处置 |
+|---|---|---|---|
+| 无 | — | — | — |
 
 ## 遇到的问题
 

@@ -5,6 +5,7 @@ target_delivery:
 target_verification:
 confidence:
 rev:
+verification_budget:
 -->
 
 # 实施计划
@@ -17,7 +18,8 @@ rev:
      `target_delivery:` ∈ undelivered / partial / delivered；
      `target_verification:` ∈ unchecked / isolated / end_to_end；
      `confidence:` ∈ speculative / plausible / validated / verified；
-     `rev:` = 正整数（初始 1，每次修订 +1）。
+     `rev:` = 正整数（初始 1，每次修订 +1）；
+     `verification_budget:` ∈ yes（验证预算/选档理由的新格式标记；旧 plan 没有这个键时按旧格式豁免）。
      写歪了（全角冒号、大小写变体、多余文字）闸门会报违规并给出正确写法；留空 = 还没填。
      档位判据与 6 条信号见 docs/agents/任务分级.md。
      T2 / T3 批准时必须填 `target_delivery:` / `target_verification:` 与 `confidence:`；
@@ -28,7 +30,7 @@ rev:
      validated / verified 必须在任务概要的「置信度证据」附证据引用行（实测记录 / 文档 / 仓库路径）；
     附不出就降级。speculative 的第一步必须是调研 / 探针切片，或在「## 确认」写固定行
     `风险接受: <批准人> / <YYYY-MM-DD>`（批准人与日期都要填；模板/说明文字不算）。
-     旧 plan（没有 target_delivery / target_verification / confidence / rev 键）按旧格式豁免；
+     旧 plan（没有 target_delivery / target_verification / confidence / rev / verification_budget 键）按旧格式豁免；
      不要删这些新键来伪装旧格式。 -->
 
 ## 任务概要
@@ -40,6 +42,20 @@ rev:
 - **验证命令**:
 - **最弱假设**: <speculative / plausible 必填：哪一步是猜的、猜错代价是什么；其余可留空>
 - **置信度证据**: <validated / verified 必填：实测记录 / 文档 / 仓库路径；附不出就降级>
+
+## 验证预算
+
+<!-- T2 / T3 必填；T0 / T1 可写「不适用」。超预算须升级汇报，不默默继续跑。
+     - 预估全量时长：跑一次全量验证预计多久。
+     - 并行方式：全量 / 受影响集怎么并行；没有就写「无（串行）」。
+     - 时间上限：超过就停下并升级汇报。
+     - T3 选档理由：仅 T3 必填——为什么必须全量而不是默认的 T2 + 受影响集；
+       T2 / T1 写「不适用」。局部 / UI 改动默认 T2 + 受影响集。 -->
+
+- **预估全量时长**: <例如 8 分钟>
+- **并行方式**: <例如 4 路分片 / 无（串行）>
+- **时间上限**: <例如 15 分钟；超出即停止并升级汇报>
+- **T3 选档理由**: <T3 必填：为何需要全量；T2 / T1 写「不适用」>
 
 ## 步骤
 

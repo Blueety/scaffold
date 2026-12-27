@@ -447,6 +447,8 @@ harness 没有子 agent 能力时，退回到「你开一个新会话，把 3.5b
 如果 docs/commands.md 中有相关命令也一并运行。
 如果有失败，先解释原因再修复。
 
+重跑按 `AGENTS.md` 的验证与重跑策略：失败先只重跑失败项并分类（真回归 / 抖动 / 环境问题）；中间迭代只跑受影响集，全量只在收尾跑一次；全量重跑预算上限 2 次，第 2 次仍失败必须停下汇报并换策略，禁止默默循环整轮重跑。项目没在 `docs/commands.md` 声明四种跑法（受影响集 / 单套 / 全量 / 并行）及各自预期时长的，在 plan 阶段先补齐再实施；plan 的「验证预算」（T2 / T3 必填，T0 / T1 可声明不适用）要写预估全量时长、并行方式、时间上限，超预算须升级汇报。抖动不许改阈值放水，登记且单跑通过才可放行。
+
 修 bug 的话，第一步是重跑 Phase 1 那条回路命令，
 把原症状已经消失的证据贴出来，然后再跑测试和 lint。
 ```
@@ -574,9 +576,9 @@ git commit -m "feat: 添加 XXX 功能"
 
 ```
 请把这次任务的执行日志保存到 tasks/<日期>-<简述>/journal.md。
-内容包括：目标、主要提交的 SHA、改了哪些文件、验证结果、用户路径走查、遇到的问题、下次注意什么、涉及的 ADR 编号、下一步、雾区变化、一致性走查、结束状态（12 节；新格式模板带 `walkthrough:` 以及 `delivery:` / `verification:` / `blocked_reason:` 键，闸门缺节、字段空、结论与值不一致、双轴与 status 不一致或 failed 配 DONE / DONE_WITH_CONCERNS 都会红；新模板从 T1 起就要 `delivery` / `verification` 双轴与「计划收尾 rev」，T2 / T3 再与 plan 目标对账、写「低于目标原因」；旧 journal 无新键按旧格式豁免）。
+内容包括：目标、主要提交的 SHA、改了哪些文件、验证结果、验证记录、抖动登记、用户路径走查、遇到的问题、下次注意什么、涉及的 ADR 编号、下一步、雾区变化、一致性走查、结束状态（14 节：12 个固定节 + `## 验证记录` / `## 抖动登记`；新格式模板带 `walkthrough:` / `verification_record:` 以及 `delivery:` / `verification:` / `blocked_reason:` 键，闸门缺节、字段空、结论与值不一致、双轴与 status 不一致、failed 配 DONE / DONE_WITH_CONCERNS，或 T2 / T3 缺验证记录 / 抖动登记都会红；新模板从 T1 起就要 `delivery` / `verification` 双轴与「计划收尾 rev」，T2 / T3 再与 plan 目标对账、写「低于目标原因」；旧 journal 无新键按旧格式豁免）。
 
-主要提交的 SHA、结束状态、被打回次数、走查结果、双轴状态写进 `journal.md` 顶部的 gate 头块（`status:` / `commit:` / `rejections:` / `walkthrough:` / `delivery:` / `verification:` / `blocked_reason:`）——那是闸门唯一读的地方，`## 主要提交` / `## 结束状态` 两节留给人读。`rejections:` 仍只数 `review.md`「逐条处理」条目，走查打回单独记在走查段的「走查打回次数」。不要删新键——删了会被当旧格式豁免。
+主要提交的 SHA、结束状态、被打回次数、走查结果、双轴状态写进 `journal.md` 顶部的 gate 头块（`status:` / `commit:` / `rejections:` / `walkthrough:` / `delivery:` / `verification:` / `blocked_reason:` / `verification_record:`）——那是闸门唯一读的地方，`## 主要提交` / `## 结束状态` 两节留给人读。`rejections:` 仍只数 `review.md`「逐条处理」条目，走查打回单独记在走查段的「走查打回次数」。不要删新键——删了会被当旧格式豁免。
 收尾还要：`## 下一步` 每条写 `分级: 必须/建议` 与 `去向:`（DONE 时「必须」项去向须是已建真实后续任务目录，不能是 `_template` / `_archive`）；`## 结束状态` 记「计划收尾 rev」（与 plan `rev` 对账，不分档位）、低于 plan 目标时写「低于目标原因」（T2 / T3）、并行切片在「worktree 清理」写清理结果；`BLOCKED` / `NEEDS_CONTEXT` 时头块填 `blocked_reason:` 并在正文写固定行 `恢复条件: ...`。
 ```
 
@@ -615,7 +617,7 @@ rm -rf -- "${TMPDIR:-/tmp}/<项目名>/<任务目录名>/work"
    并行切片（仅 T2 / T3）：协调者按切片建独立 worktree + 分支（`../<项目名>-worktrees/<切片名>`），确定合并顺序；逐个合并跑相关闸门，全部合并后跑全量闸门；完结或 cancelled 切片删 worktree + 分支，journal 记清理结果
 5. 用户路径走查（T0 豁免）：T1 实现者自走 / T2 审查者走（起不了界面核对执行者证据并写明来源）/ T3 或面向用户交付派独立验证者（全新上下文，只给入口 + 使用说明 + 验收标准 + 测试账号）；走不通打回，修完重走，未通过不许 DONE；面向用户的 T2 / T3 切片按最早端到端检查点做早期冒烟、收尾补分支
 6. 审 diff —— T1 自审；**T2 / T3 派独立子 agent 审，产出 `review.md`** → 你读裁决单（含范围对账、映射表、双轴与置信度核对）
-7. commit → 记录经验（pitfalls / ADR）→ 写 journal.md（12 节，含用户路径走查；头块带 `walkthrough:` / `delivery:` / `verification:` / `blocked_reason:`；下一步写分级与去向；结束状态记计划收尾 rev 与 worktree 清理）
+7. commit → 记录经验（pitfalls / ADR）→ 写 journal.md（14 节，含用户路径走查、验证记录、抖动登记；头块带 `walkthrough:` / `verification_record:` / `delivery:` / `verification:` / `blocked_reason:`；下一步写分级与去向；结束状态记计划收尾 rev 与 worktree 清理）
 8. 到了走查触发条件就做一次（T3 任务结束 / 每 10 个任务 / 你说「查一下」）：
    按 skills/self-audit/SKILL.md 逐条实跑活文档，产出不一致清单 → 结论写回 journal.md
    同一窗口再按 skills/repo-audit/SKILL.md 做一次全仓代码质量审计——两轮分开跑，报告默认只留在对话里
@@ -762,6 +764,7 @@ scripts/check-gates.sh --debt                    # 列出 shortcut: 债务账本
 `--staged` 检查的是**索引里的内容**，不是工作区：「先 `git add` 了坏版本、事后又把文件改好」不会放行。任务目录只挑这次改动涉及的那些，其余检查（闸门 B、架构）和全量自查同范围。
 
 journal 还有一条走查形式检查（全量 / `--staged` 都查）：头块有 `walkthrough:` 键（新格式）时必须有 `## 用户路径走查` 第 12 节，按值检查必填字段（`done` / `na` / `failed`；`done` 结论须为「通过」，`failed` 须为「未通过」，`failed` 时 `status` 禁 `DONE` / `DONE_WITH_CONCERNS`，`走查打回次数` 为十进制整数）；没有这个键的旧 journal 按旧格式整体豁免。只查形式，不判走查质量。
+验证成本治理也按同一套表头豁免（全量 / `--staged` 都查）：`plan.md` 头块有 `verification_budget:` 键时，T2 / T3 必须有「## 验证预算」且预估全量时长 / 并行方式 / 时间上限非空，T3 还须写「T3 选档理由」；`journal.md` 头块有 `verification_record:` 键时，T2 / T3 必须有非空的「## 验证记录」与「## 抖动登记」。没有对应键的旧 plan / 旧 journal 按旧格式豁免，不因升级闸门被打红。
 
 `--staged` 还做一件全量自查做不了的事：数这个任务**累计**改了几个 `$MODULE_ROOT` 下的文件（从 `plan.md` 进入历史的那次提交算起），**≥ 4 而没有 T2 / T3 的声明就拦下**。这是 6 条信号里唯一可数的「文件数」，也是 T0 / T1 的档位声明不再等人确认之后的机械底线——不打扰的前提是别把 T2 的活说成 T1。
 

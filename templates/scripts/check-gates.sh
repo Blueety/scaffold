@@ -51,14 +51,16 @@
 #     plan.md    tier ∈ T0–T3、type ∈ feat / refactor / bug-repro / bug-norepro、
 #                target_delivery ∈ undelivered / partial / delivered、
 #                target_verification ∈ unchecked / isolated / end_to_end、
-#                confidence ∈ speculative / plausible / validated / verified、rev = 正整数
+#                confidence ∈ speculative / plausible / validated / verified、rev = 正整数、
+#                verification_budget ∈ yes（验证预算/选档理由新格式标记；旧 plan 无此键豁免）
 #     prd.md     tier（可选）
 #     journal.md status ∈ DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT、
 #                commit（一个 SHA）、rejections（十进制整数）、
 #                walkthrough ∈ done / na / failed（空 = 未填；头块有这个键就是新格式）、
 #                delivery ∈ undelivered / partial / delivered、
 #                verification ∈ unchecked / isolated / end_to_end、
-#                blocked_reason ∈ waiting_on / needs_user / cannot_complete
+#                blocked_reason ∈ waiting_on / needs_user / cannot_complete、
+#                verification_record ∈ yes（验证记录/抖动登记新格式标记；旧 journal 无此键豁免）
 #     NN-*.md    type ∈ slice / decision、tier、
 #                status ∈ pending / in_progress / completed / cancelled、commit、
 #                delivery ∈ undelivered / partial / delivered、
@@ -72,7 +74,10 @@
 #              测试 Seam 四行要么全填要么全空、
 #              bug 任务的闸门 A 字段（含 ≥3 条排序假设，数的是 `- **3–5 个排序假设**:`
 #              下面列了几条，标签里带不带 `3–5 个` 都认）、bug-norepro 必须声明 T3
-#              新格式（带 target_delivery / target_verification / confidence / rev 键之一）：
+#              新格式（带 target_delivery / target_verification / confidence / rev / verification_budget 键之一）：
+#                头块有 `verification_budget:` 键（新格式标记）时：T2 / T3 必须有「## 验证预算」
+#                且「预估全量时长 / 并行方式 / 时间上限」非空（T0 / T1 可声明不适用），
+#                T3 还必须有非「不适用」的「T3 选档理由」；旧 plan 无此键豁免；
 #                rev 必填且为整数，rev>1 时「## 修订记录」非空；
 #                T2 / T3 必须填 target_delivery / target_verification / confidence，
 #                confidence 为 speculative / plausible 时「最弱假设」必填，
@@ -95,6 +100,9 @@
 #                 `恢复条件: ...`；「结束状态」必填「计划收尾 rev」整数；「下一步」每条要有
 #                 `分级: 必须/建议` 与 `去向:`（DONE 时「必须」项的去向须是已存在的后续
 #                 tasks/<目录>，不能是本任务）；旧 journal（无新键）整体豁免。
+#   - T2 / T3 且头块有 `verification_record:` 键（新格式）的 journal.md：必须有「## 验证记录」
+#     与「## 抖动登记」两节且非空（记录验证成本与抖动处置；抖动不许改阈值放水），
+#     头块没有 `verification_record:` 键的存量 journal 按旧格式豁免。
 #   - journal.md 的用户路径走查形式（只看形式，不判质量）：
 #                 头块有 `walkthrough:` 键（新格式）时必须有第 12 节「## 用户路径走查」；
 #                 status 非空（收尾）时 `walkthrough:` 必须填 done / na / failed；
@@ -113,7 +121,8 @@
 #                      delivered 且 verification 必填；cancelled 时「取消原因」必填；
 #                      文件范围每行一个路径、不许 glob、已有目录须以 / 结尾，`shared:` 为例外；
 #                      填了 worktree 须以 `../` 开头且同时填分支（串行留空豁免）。
-#   - 同任务跨文件（plan + journal + 切片，新键豁免旧格式）：plan 双轴目标与 journal 双轴
+#   - 同任务跨文件（plan + journal + 切片，新键豁免旧格式）：T2 / T3 新格式 journal 的验证记录与
+#     抖动登记段落；plan 双轴目标与 journal 双轴
 #     对账（低于目标时已完成状态只能 DONE_WITH_CONCERNS 并写「低于目标原因」）；映射表有
 #     「无」行时 journal verification 不许 end_to_end；收尾 rev 与 plan rev 一致；journal
 #     delivered 而任一切片 partial / undelivered 拦；前置切片 cancelled 时下游不许 completed；
