@@ -1,0 +1,40 @@
+# 示例 CI：push / PR 时跑闸门全量 + 受影响集
+#
+# 为什么随脚手架分发：本地的 pre-commit 钩子在 clone 后要手动 `git config
+# core.hooksPath .githooks`，且 --no-verify、rebase / cherry-pick、伪造缓存都绕得开。
+# 云端 CI 是兜底，不依赖本地钩子配置。
+#
+# 分支保护设置（README / docs/release.md 有完整指引）：把 `gates` 设为 required check，
+# 禁止强推与直接推 main。
+#
+# 受影响集命令从 docs/commands.md 的「跑法声明」表读取；没填占位符时跳过，不假装跑过。
+
+name: gates
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 全量 diff / 任务范围核对需要一点历史；浅克隆会让任务历史被截断。
+          fetch-depth: 2
+
+      - name: 闸门全量自查
+        run: bash scripts/check-gates.sh
+
+      - name: 受影响集（docs/commands.md 声明了命令就运行）
+        run: |
+          cmd="$(awk -F'|' '/^\| *受影响集 *\|/ {print $3; exit}' docs/commands.md 2>/dev/null | sed -n 's/.*`\([^`]*\)`.*/\1/p')"
+          if [ -z "$cmd" ] || printf '%s' "$cmd" | grep -q '<'; then
+            echo "跳过：docs/commands.md 的「受影响集」还没填真实命令"
+            exit 0
+          fi
+          echo "受影响集命令：$cmd"
+          bash -lc "$cmd"
