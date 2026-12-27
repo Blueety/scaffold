@@ -46,6 +46,8 @@ bash scripts/scaffold-update.sh ../my-project-name --write   # 真的写
 
 **口径不变**：`rejections:` 仍只数 `review.md`「逐条处理」条目数；走查打回单独记 journal 走查段的「走查打回次数」，不混入。走查证据与 T3 验证者报告放 `tasks/<任务>/evidence/walkthrough/` 随任务提交；T2 走查来源（审查者实测 / 执行者提供）写进 `review.md`。
 
+> **条件层同步**：旧项目同步会带入 `docs/project-profile.md`（默认四项全 `no`，`content`：用户改过的画像不被覆盖）、`docs/release.md`、`.github/workflows/gates.yml` 等新增文件。注意同步后若一次提交里改了画像 / 闸门脚本 / `.githooks/` / `gate.conf` / CI 配置等敏感路径，`check-gates.sh --staged` 会要求这次改动属于一个 T2 / T3 任务且已有非空独立 `review.md`（敏感路径规则优先于「纯文件同步按 T1」）；画像修改另须在 `## 变更记录` 留一行。旧项目没有画像文件时新闸门只查核心层并提示补画像，不把老任务打红。
+
 ### 闸门增量、超时与 `gate.conf`（`content`）
 
 这次升级带来：
@@ -106,8 +108,8 @@ bash scripts/scaffold-update.sh ../p --accept-guess          # 确认可用，�
 
 | 分类 | 例子 | 本地与模板不一致时 |
 |---|---|---|
-| `mechanism` | `docs/agents/*`、`skills/*`、`scripts/check-gates.*`、`.githooks/*`、`tasks/_template/*` | 取模板版；本地改动备份到现场。不论模板那一版动没动——这类文件本地改了应当报上游，而不是留着。新增的 `docs/agents/验证者.md`、`skills/user-walkthrough/SKILL.md` 也按此自动新增 |
-| `content` | `AGENTS.md`、`docs/commands.md`、`docs/pitfalls.md`、`gate.conf` | 照常三方合并；项目已有同名 `gate.conf` 时不覆盖（跳过）；想免掉反复冲突用下面的裁决 |
+| `mechanism` | `docs/agents/*`、`skills/*`、`scripts/check-gates.*`、`.githooks/*`、`tasks/_template/*` | 取模板版；本地改动备份到现场。不论模板那一版动没动——这类文件本地改了应当报上游，而不是留着。新增的 `docs/agents/验证者.md`、`skills/user-walkthrough/SKILL.md`、`skills/security-review/SKILL.md`、`tasks/_template/postmortem.md` 也按此自动新增 |
+| `content` | `AGENTS.md`、`docs/commands.md`、`docs/pitfalls.md`、`docs/project-profile.md`、`docs/release.md`、`.github/workflows/gates.yml`、`gate.conf` | 照常三方合并；项目已有同名 `gate.conf` / 画像 / 发布手册 / CI 配置时不覆盖（跳过）；想免掉反复冲突用下面的裁决 |
 | 未列出 | 其余 | 默认三方合并，和不分类时一样 |
 
 清单在 `templates/.scaffold-kinds`，只影响更新器，闸门不读它。

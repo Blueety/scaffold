@@ -31,11 +31,16 @@ mechanism skills/research/SKILL.md
 mechanism skills/self-audit/SKILL.md
 mechanism skills/tdd/SKILL.md
 mechanism skills/user-walkthrough/SKILL.md
+mechanism skills/security-review/SKILL.md
 mechanism tasks/_template/prd.md
 mechanism tasks/_template/plan.md
 mechanism tasks/_template/journal.md
 mechanism tasks/_template/review.md
 mechanism tasks/_template/slice.md
+mechanism tasks/_template/postmortem.md
 
 content docs/defect-baseline.md
+content docs/project-profile.md
+content docs/release.md
+content .github/workflows/gates.yml
 content gate.conf

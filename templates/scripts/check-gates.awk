@@ -39,11 +39,13 @@ BEGIN {
 
     # gate 头块：每类文件只认自己被查的那几个键。键名与值域都是封闭集合。
     # review.md 只有范围对账的新格式标记键（旧 review 没有这个键时按旧格式豁免）。
-    GATE_ALLOWED["plan"]    = " tier type target_delivery target_verification confidence rev verification_budget "
+    GATE_ALLOWED["plan"]    = " tier type target_delivery target_verification confidence rev verification_budget conditional_process "
     GATE_ALLOWED["prd"]     = " tier "
     GATE_ALLOWED["slice"]   = " tier type status commit delivery verification "
-    GATE_ALLOWED["journal"] = " status commit rejections walkthrough delivery verification blocked_reason verification_record "
+    GATE_ALLOWED["journal"] = " status commit rejections walkthrough delivery verification blocked_reason verification_record conditional_process "
     GATE_ALLOWED["review"]  = " scope_reconciled "
+    GATE_ALLOWED["profile"] = " online_service existing_data auth public_release "
+    GATE_ALLOWED["postmortem"] = " "
 
     # 断链检查只认这些扩展名。见 emit_link 里的说明。
     _n = split("md sh awk bash ps1 cmd py pyi js mjs cjs ts tsx jsx json jsonc yaml yml toml ini cfg conf css scss sass less html htm vue svelte astro go rs java kt kts c h cc cpp hpp cs fs rb php pl lua sql txt csv tsv lock xml svg png jpg ico", _e, " ")
@@ -147,6 +149,8 @@ END {
     else if (kind == "journal") journal_check()
     else if (kind == "slice")   slice_check()
     else if (kind == "review")  review_check()
+    else if (kind == "profile") profile_check()
+    else if (kind == "postmortem") postmortem_check()
 }
 
 # ---------------------------------------------------------------- 多字节安全的字面量工具
@@ -341,6 +345,8 @@ function gate_hint(kind, k) {
     if (k == "scope_reconciled") return "yes"
     if (k == "verification_budget") return "yes"
     if (k == "verification_record") return "yes"
+    if (k == "conditional_process") return "yes"
+    if (k == "online_service" || k == "existing_data" || k == "auth" || k == "public_release") return "yes"
     if (k == "blocked_reason") return "needs_user"
     return "0"
 }
@@ -371,6 +377,9 @@ function gate_value_ok(kind, k, v) {
     if (k == "scope_reconciled") return v == "yes"
     if (k == "verification_budget") return v == "yes"
     if (k == "verification_record") return v == "yes"
+    if (k == "conditional_process") return v == "yes"
+    if (k == "online_service" || k == "existing_data" || k == "auth" || k == "public_release")
+        return v == "yes" || v == "no"
     if (k == "blocked_reason")
         return v == "waiting_on" || v == "needs_user" || v == "cannot_complete"
     return 0
@@ -668,13 +677,102 @@ function risk_accepted(   sec, n, i, l, rest, p, who, date, A) {
     return 0
 }
 function plan_new_format() {
-    return ("target_delivery" in GATE_PRESENT) || ("target_verification" in GATE_PRESENT) || ("confidence" in GATE_PRESENT) || ("rev" in GATE_PRESENT) || ("verification_budget" in GATE_PRESENT)
+    return ("target_delivery" in GATE_PRESENT) || ("target_verification" in GATE_PRESENT) || ("confidence" in GATE_PRESENT) || ("rev" in GATE_PRESENT) || ("verification_budget" in GATE_PRESENT) || ("conditional_process" in GATE_PRESENT)
 }
 function slice_new_format() {
     return ("delivery" in GATE_PRESENT) || ("verification" in GATE_PRESENT)
 }
 function journal_new_format() {
     return ("delivery" in GATE_PRESENT) || ("verification" in GATE_PRESENT) || ("blocked_reason" in GATE_PRESENT)
+}
+function is_yes_flag(v) { return v == "yes" || v == "1" }
+function is_no_flag(v) { return v == "no" || v == "0" || v == "" }
+function fval(lbl,   v) {
+    v = field_value(lbl)
+    gsub(/\r/, "", v)
+    return trim(v)
+}
+# 必填字段的实质值：非空、非占位符、且不是单独一个「不适用」。
+function freq(lbl,   v) {
+    v = fval(lbl)
+    if (!real_value(v)) return 0
+    if (value_is_na(v)) return 0
+    return 1
+}
+function is_na_with_reason(v,   t) {
+    t = trim(v)
+    gsub(/`/, "", t)
+    t = trim(t)
+    if (t == "") return 0
+    if (index(t, "不适用") == 1 && length(t) > length("不适用")) return 1
+    if (tolower(substr(t, 1, 3)) == "n/a" && length(t) > 3) return 1
+    return 0
+}
+function is_none_or_na(v,   t) {
+    t = trim(v)
+    gsub(/`/, "", t)
+    t = trim(t)
+    if (t == "") return 0
+    if (t == "无" || t == "无。" || t == "N/A" || t == "不适用" || t == "不适用。" || t == "-" || tolower(t) == "none") return 1
+    if (index(t, "无") == 1 || index(t, "不适用") == 1) return 1
+    return 0
+}
+function decl_present(v,   t) {
+    t = trim(v)
+    gsub(/`/, "", t)
+    t = trim(t)
+    if (t == "") return 0
+    if (substr(t, 1, 1) == "<" && substr(t, length(t), 1) == ">") return 0
+    if (t == "TODO" || t == "TBD" || t == "待补" || t == "待填" || t == "未填" || t == "待办") return 0
+    return 1
+}
+function has_digit(v) { return v ~ /[0-9]/ }
+function real_required_val(v) { return real_value(v) && !value_is_na(v) }
+function measure_value_ok(v) {
+    if (real_required_val(v) && has_digit(v)) return 1
+    if (is_na_with_reason(v)) return 1
+    return 0
+}
+function is_na_exact(v) { return value_is_na(v) }
+
+# `## 豁免` 里的一条是否有效且未过期。条目写法：
+#   - **项**: <item>
+#   - **理由**: ...
+#   - **到期复查**: YYYY-MM-DD
+# 过期即返回 0 并报一次违规（不许永久豁免）。
+function plan_exempt_active(want,   sec, n, i, l, A, item, reason, date, cur, state) {
+    if (!has_section("豁免")) return 0
+    sec = section_text("豁免")
+    n = split(sec, A, "\n")
+    cur = ""; reason = ""; date = ""; state = 0
+    for (i = 1; i <= n + 1; i++) {
+        l = (i <= n ? A[i] : "- **项**: __END__")
+        gsub(/\r/, "", l)
+        if (l ~ /^[ \t]*- \*\*项\*\*:/) {
+            if (cur == want) {
+                if (real_value(reason) && date ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) {
+                    if (today == "" || date >= today) return 1
+                    if (!(want in EXEMPT_EXPIRED_SEEN)) {
+                        EXEMPT_EXPIRED_SEEN[want] = 1
+                        V("「## 豁免」项 `" want "` 已过期（到期复查 " date "）—— 过期豁免不再有效，请重新确认并更新日期")
+                    }
+                }
+            }
+            cur = l
+            sub(/^[ \t]*- \*\*项\*\*:[ \t]*/, "", cur)
+            cur = trim(cur)
+            reason = ""; date = ""
+        } else if (cur != "" && l ~ /^[ \t]*- \*\*理由\*\*:/) {
+            reason = l
+            sub(/^[ \t]*- \*\*理由\*\*:[ \t]*/, "", reason)
+            reason = trim(reason)
+        } else if (cur != "" && l ~ /^[ \t]*- \*\*到期复查\*\*:/) {
+            date = l
+            sub(/^[ \t]*- \*\*到期复查\*\*:[ \t]*/, "", date)
+            date = trim(date)
+        }
+    }
+    return 0
 }
 
 # 表格单元格：去首尾空白、反引号，去掉行尾标点。
@@ -1028,6 +1126,154 @@ function related_has_path(   i, n, out) {
     return 0
 }
 
+# ---------------------------------------------------------------- 条件层（画像 + 触发）
+
+# 画像文件：四键封闭、可机读；缺键 / 值非法由 gate_check 与这里报。
+# 变更记录一节是留痕（改画像必须走 T2 / T3 独立审查，见 check-gates.sh 的 sensitive）。
+function profile_check(   keys, i, n, k) {
+    if (GATE_N == 0) {
+        V("缺 `<!-- gate ... -->` 键值头块（第一行；四键：online_service / existing_data / auth / public_release）")
+        return
+    }
+    gate_check("profile")
+    n = split("online_service existing_data auth public_release", keys, " ")
+    for (i = 1; i <= n; i++) {
+        k = keys[i]
+        if (!(k in GATE_PRESENT)) {
+            V("画像缺键 `" k ":`（四个键必须全部声明，值只认 yes / no）")
+        } else if (gate_value(k) == "" && !(k in GATE_BADVAL)) {
+            V("画像键 `" k "` 没填值（写 `" k ": yes` 或 `" k ": no`）")
+        }
+    }
+    if (!has_section("变更记录")) V("缺「## 变更记录」一节（改画像要留痕：日期 / 改动 / 审查）")
+    else if (!section_has_real("变更记录")) V("「## 变更记录」为空（至少留一行初始化或本次改动）")
+}
+
+# 事故复盘模板：五节非空；「补什么新检查」不许写无 —— 每次事故必须产出一条新闸门 / 新套件。
+function postmortem_check(   secs, n, i, A) {
+    n = split("时间线 影响 根因 为什么闸门没逮住 补什么新检查", A, " ")
+    for (i = 1; i <= n; i++) {
+        if (!has_section(A[i])) {
+            V("复盘缺「## " A[i] "」一节")
+        } else if (!section_has_real(A[i])) {
+            V("「## " A[i] "」没有实质内容（只写「无」或占位符不算）")
+        }
+    }
+}
+
+# 条件层 plan 检查：头块有 `conditional_process:` 键才启用；旧 plan 无此键整体豁免。
+function plan_conditional_check(tier,   need_all, rel_req, data_req, nf_req, v, backup, perf, a11y, compat, par, ser, why, hard) {
+    if (!("conditional_process" in GATE_PRESENT)) return
+    if (prof_exists != "1") return
+    if (gate_value("conditional_process") == "") {
+        V("头块 `conditional_process:` 未填 —— 条件层新格式标记写 `conditional_process: yes`")
+        return
+    }
+    if (gate_value("conditional_process") != "yes") return
+
+    need_all = (tier == "T2" || tier == "T3")
+    rel_req = need_all || is_yes_flag(prof_online) || is_yes_flag(prof_release) || trig_release == "1"
+    data_req = need_all || is_yes_flag(prof_data) || trig_data == "1"
+    nf_req = need_all || is_yes_flag(prof_online) || is_yes_flag(prof_release) || trig_nonfunc == "1"
+
+    if (rel_req) {
+        if (!has_section("发布影响")) {
+            V("缺「## 发布影响」一节（T2 / T3 或画像 online_service / public_release / 发布触发时必填；不适用也要写明理由）")
+        } else {
+            v = fval("是否发版")
+            if (!decl_present(v)) {
+                V("「## 发布影响」的「是否发版」未填（写 是 / 否 / 不适用 + 理由）")
+            } else if (index(v, "是") == 1) {
+                if (!freq("影响谁")) V("「发布影响」写发版=是时「影响谁」必填")
+                if (!freq("回滚路径与时长")) V("「发布影响」写发版=是时「回滚路径与时长」必填（具体命令或开关、预计多久）")
+            } else if (index(v, "否") == 1 || index(v, "不适用") == 1) {
+                if (index(v, "不适用") == 1 && (is_yes_flag(prof_online) || is_yes_flag(prof_release)))
+                    V("「## 发布影响」：画像 online_service / public_release = yes 时「是否发版」不能写不适用，写 是 或 否 + 理由")
+                if (index(v, "不适用") == 1 && trig_release == "1" && !plan_exempt_active("发布触发"))
+                    V("命中发布触发（版本 / changelog / 发布工作流变化），「是否发版」不能写不适用（误报在「## 豁免」写 项: 发布触发 + 理由 + 到期复查）")
+                if (!freq("发布不适用理由")) V("「发布影响」写否 / 不适用时「发布不适用理由」必填")
+                else print "  [!] " fpath ": 条件检查不适用：发布影响（是否发版=" v "；依据：" fval("发布不适用理由") "）"
+            } else {
+                V("「发布影响」的「是否发版」只认 是 / 否 / 不适用，当前 `" v "`")
+            }
+        }
+    }
+
+    if (data_req) {
+        if (!has_section("数据影响")) {
+            V("缺「## 数据影响」一节（T2 / T3 或画像 existing_data / 数据迁移触发时必填；不涉及也要写明理由）")
+        } else {
+            v = fval("迁移方式")
+            backup = fval("备份与恢复演练")
+            hard = is_yes_flag(prof_data) || trig_data == "1"
+            if (hard) {
+                if (plan_exempt_active("数据触发") || plan_exempt_active("数据影响")) {
+                    if (!freq("数据不适用理由")) V("「数据影响」已写豁免但「数据不适用理由」为空")
+                } else {
+                    if (!real_required_val(v))
+                        V("画像 existing_data=yes 或命中数据迁移触发时「数据影响」的「迁移方式」必填（不许留空或只写不适用）")
+                    if (!real_required_val(backup))
+                        V("画像 existing_data=yes 或命中数据迁移触发时「数据影响」的「备份与恢复演练」必填")
+                    if (trig_data == "1" && real_required_val(v) &&
+                        tolower(v) !~ /expand/ && index(v, "扩展") == 0 && index(v, "收缩") == 0)
+                        V("命中表结构 / 迁移触发时「迁移方式」须写 expand-contract（先兼容后收缩），当前 `" v "`")
+                }
+            } else {
+                if (!freq("数据不适用理由") && !(real_required_val(v) && real_required_val(backup)))
+                    V("T2 / T3 的「数据影响」须填「迁移方式」「备份与恢复演练」，或不涉及存量数据时写「数据不适用理由」")
+                else if (freq("数据不适用理由"))
+                    print "  [!] " fpath ": 条件检查不适用：数据影响（依据：" fval("数据不适用理由") "）"
+            }
+        }
+    }
+
+    if (nf_req) {
+        if (!has_section("非功能预算")) {
+            V("缺「## 非功能预算」一节（T2 / T3 或画像 online_service / public_release / 非功能触发时必填；不适用也要写明理由）")
+        } else {
+            perf = fval("性能")
+            a11y = fval("无障碍")
+            compat = fval("兼容")
+            hard = is_yes_flag(prof_online) || is_yes_flag(prof_release) || trig_nonfunc == "1"
+            if (hard) {
+                if (plan_exempt_active("非功能预算") || plan_exempt_active("非功能触发")) {
+                    if (!freq("非功能不适用理由")) V("「非功能预算」已写豁免但「非功能不适用理由」为空")
+                } else {
+                    if (!real_required_val(perf) || !has_digit(perf))
+                        V("「非功能预算」的「性能」必须写实测数字（不许形容词），当前 `" perf "`")
+                    if (!measure_value_ok(a11y))
+                        V("「非功能预算」的「无障碍」须写实测数字 / 标准，或「不适用（理由）」，当前 `" a11y "`")
+                    if (!measure_value_ok(compat))
+                        V("「非功能预算」的「兼容」须写实测数字 / 支持矩阵，或「不适用（理由）」，当前 `" compat "`")
+                }
+            } else {
+                if (!freq("非功能不适用理由") &&
+                    !(measure_value_ok(perf) && measure_value_ok(a11y) && measure_value_ok(compat)))
+                    V("T2 / T3 的「非功能预算」须填性能 / 无障碍 / 兼容的实测数字（或「不适用（理由）」），否则写「非功能不适用理由」；不许留空或只写形容词")
+                else if (freq("非功能不适用理由"))
+                    print "  [!] " fpath ": 条件检查不适用：非功能预算（依据：" fval("非功能不适用理由") "）"
+            }
+        }
+    }
+
+    if (need_all) {
+        if (!has_section("并行评估")) {
+            V("T2 / T3 缺「## 并行评估」一节（默认先评估可并行切片；串行切片写理由）")
+        } else {
+            par = fval("可并行切片")
+            ser = fval("串行切片")
+            why = fval("串行理由")
+            if (!decl_present(par)) V("「并行评估」缺「可并行切片」（写切片编号列表，或写「无」+ 理由）")
+            if (!decl_present(ser)) V("「并行评估」缺「串行切片」（写切片编号列表或「无」）")
+            if (!decl_present(why)) V("「并行评估」缺「串行理由」")
+            else if (decl_present(ser) && !is_none_or_na(ser) && !real_required_val(why))
+                V("有串行切片时「串行理由」必须写具体原因（文件重叠 / 依赖 / 共享状态 / 接口顺序），当前 `" why "`")
+            if (decl_present(par) && decl_present(ser) && is_none_or_na(par) && is_none_or_na(ser))
+                print "  [!] " fpath ": 并行评估：无可并行 / 串行切片（依据：" why "）"
+        }
+    }
+}
+
 function plan_check(   tier, type, n, filled, hy, t, step1, bl) {
     # 档位与类型只从 gate 头块读（gate_check 已经验过值域）。
     gate_check("plan")
@@ -1126,6 +1372,7 @@ function plan_check(   tier, type, n, filled, hy, t, step1, bl) {
     else if (gate_value("rev") + 0 > 1 && !section_has_real("修订记录"))
         V("rev 是 " gate_value("rev") "（> 1），但「## 修订记录」为空 —— 每次修订在「## 修订记录」加一行：改什么 / 为什么 / 谁批准")
 
+    plan_conditional_check(tier)
     if (tier != "T2" && tier != "T3") return
     if (gate_value("target_delivery") == "")
         V("T2 / T3 plan 头块 `target_delivery:` 未填（undelivered / partial / delivered）")
@@ -1404,8 +1651,144 @@ function check_next_item(item, end_state,   n, i, l, t, lvl, dst, haslvl, hasdst
     }
 }
 
+# 依赖登记表：有没有满足「依赖 | 来源 | 用途」的有效行。
+# dep == "" 时只看是否存在任意有效行。
+function dep_table_valid(dep,   sec, n, i, l, cells, nf, c1, c2, c3, anyvalid) {
+    if (!has_section("依赖登记")) return 0
+    sec = section_text("依赖登记")
+    n = split(sec, A_DEP, "\n")
+    anyvalid = 0
+    for (i = 1; i <= n; i++) {
+        l = A_DEP[i]
+        gsub(/\r/, "", l)
+        if (l !~ /^[ \t]*\|/) continue
+        nf = split(l, cells, "|")
+        if (nf < 5) continue
+        c1 = cell_trim(cells[2]); c2 = cell_trim(cells[3]); c3 = cell_trim(cells[4])
+        if (c1 == "" || c1 == "依赖" || c1 ~ /^-+$/) continue
+        if (c1 == "无") continue
+        if (real_required_val(c2) && real_required_val(c3)) {
+            if (dep == "") { anyvalid = 1; continue }
+            if (c1 == dep || index(c1, dep) == 1) return 1
+        }
+    }
+    return anyvalid
+}
+
+function smoke_failed(v,   t) {
+    t = tolower(v)
+    if (index(t, "fail") > 0 || index(v, "失败") > 0) return 1
+    if (index(v, "未跑") > 0 || index(v, "未执行") > 0 || index(v, "跳过") > 0) return 1
+    return 0
+}
+
+# 条件层 journal 检查：头块有 `conditional_process:` 键才启用；旧 journal 无此键豁免。
+# 字段检查在收尾（status 非空）或硬触发（动 auth / 改 lockfile）时执行；
+# 四节本身在启用条件层时就必须存在（模板自带）。
+function journal_conditional_check(   end_state, v, smoke, sec, n, i, dep, nd, D, closed, auth_req) {
+    if (!("conditional_process" in GATE_PRESENT)) return
+    if (prof_exists != "1") return
+    if (gate_value("conditional_process") == "") {
+        V("头块 `conditional_process:` 未填 —— 条件层新格式标记写 `conditional_process: yes`")
+        return
+    }
+    if (gate_value("conditional_process") != "yes") return
+
+    if (!has_section("发布记录")) V("缺「## 发布记录」一节（版本 / 时间 / 冒烟结果 / 观察窗口，或说明未发布理由）")
+    if (!has_section("依赖登记")) V("缺「## 依赖登记」一节（新增依赖写来源与用途；无新增写「无」）")
+    if (!has_section("安全审查")) V("缺「## 安全审查」一节（越权 / 注入 / 密钥落盘 / 日志泄密；未触发写理由）")
+    if (!has_section("CI 兜底")) V("缺「## CI 兜底」一节（无 CI 配置须声明无 CI 兜底 + 理由）")
+
+    end_state = gate_value("status")
+    closed = (end_state != "")
+    if (!closed && trig_auth != "1" && lockfile_changed != "1") return
+
+    # ---- 发布记录 ----
+    v = fval("是否发布")
+    if (closed || decl_present(v)) {
+        if (!decl_present(v)) {
+            V("「## 发布记录」的「是否发布」未填（写 是 / 否 / 不适用；已发布必须有冒烟结果）")
+        } else if (index(v, "是") == 1) {
+            if (!real_required_val(fval("发布版本")))
+                V("「发布记录」写已发布时「发布版本」必填")
+            if (!real_required_val(fval("发布时间")))
+                V("「发布记录」写已发布时「发布时间」必填")
+            smoke = fval("冒烟结果")
+            if (!real_required_val(smoke))
+                V("「发布记录」写已发布时「冒烟结果」必填 —— 标已发布无冒烟结果打回")
+            else if (smoke_failed(smoke))
+                V("「发布记录」的「冒烟结果」是失败 / 未跑 / 跳过（`" smoke "`）—— 已发布但冒烟未通过打回")
+            if (!real_required_val(fval("观察窗口")))
+                V("「发布记录」写已发布时「观察窗口」必填（观察多久 / 指标正常 / 无事故）")
+        } else if (index(v, "否") == 1 || index(v, "不适用") == 1) {
+            if (index(v, "不适用") == 1 && (is_yes_flag(prof_online) || is_yes_flag(prof_release)))
+                V("「## 发布记录」：画像 online_service / public_release = yes 时「是否发布」不能写不适用，写 是 或 否 + 理由")
+            if (!freq("发布不适用理由"))
+                V("「发布记录」写否 / 不适用时「发布不适用理由」必填")
+            else print "  [!] " fpath ": 条件检查不适用：发布记录（是否发布=" v "；依据：" fval("发布不适用理由") "）"
+        } else {
+            V("「发布记录」的「是否发布」只认 是 / 否 / 不适用，当前 `" v "`")
+        }
+    }
+
+    # ---- 依赖登记 ----
+    if (lockfile_changed == "1") {
+        if (added_deps != "") {
+            nd = split(added_deps, D, " ")
+            for (i = 1; i <= nd; i++) {
+                dep = D[i]
+                if (dep == "") continue
+                if (!dep_table_valid(dep))
+                    V("新增依赖 `" dep "` 未在「## 依赖登记」对应行登记（须写 依赖 | 来源 | 用途）")
+            }
+        } else {
+            sec = section_text("依赖登记")
+            if (!dep_table_valid("") && index(sec, "无新增") == 0)
+                V("lockfile 有变化，但「## 依赖登记」没有对应登记（写 依赖 | 来源 | 用途；确实无新增写「无新增」+ 理由）")
+        }
+    } else if (closed && !has_section("依赖登记")) {
+        V("缺「## 依赖登记」一节")
+    }
+
+    # ---- 安全审查 ----
+    auth_req = (trig_auth == "1") || is_yes_flag(prof_auth)
+    v = fval("是否触发")
+    if (trig_auth == "1" || real_required_val(v)) {
+        if (!real_required_val(v)) {
+            if (auth_req)
+                V("「## 安全审查」的「是否触发」未填（触发层要求明确是否触发）")
+        } else if (index(v, "是") == 1) {
+            if (!freq("审查依据"))
+                V("「安全审查」触发时「审查依据」必填（发现摘要 / review.md 引用）")
+            if (tolower(fval("安全审查结论")) != "通过")
+                V("「安全审查」触发时「安全审查结论」必须为「通过」（当前 `" fval("安全审查结论") "`）；不通过先修复")
+        } else if (index(v, "否") == 1 || index(v, "不适用") == 1) {
+            if (trig_auth == "1")
+                V("本次改动命中登录 / 权限 / 支付 / 密钥敏感路径，安全审查不能写未触发")
+            if (auth_req && !freq("安全不适用理由"))
+                V("画像 auth=yes 或安全审查未触发时「安全不适用理由」必填（说明本次为何不涉及安全面）")
+            else print "  [!] " fpath ": 条件检查不适用：安全审查（是否触发=" v "；依据：" fval("安全不适用理由") "）"
+        } else {
+            V("「安全审查」的「是否触发」只认 是 / 否，当前 `" v "`")
+        }
+    }
+
+    # ---- CI 兜底 ----
+    if (closed && has_ci == "0") {
+        if (!freq("无 CI 兜底"))
+            V("没有 CI 配置时「## CI 兜底」的「无 CI 兜底」必填（写明本地替代命令 / 做法）")
+        if (!freq("CI 理由"))
+            V("没有 CI 配置时「## CI 兜底」的「CI 理由」必填")
+        if (freq("无 CI 兜底") && freq("CI 理由"))
+            print "  [!] " fpath ": CI 兜底不适用（仓库无 CI 配置；依据：" fval("CI 理由") "）"
+    } else if (closed && has_ci == "1") {
+        print "  [!] " fpath ": CI 兜底检查不适用（检测到 CI 配置）"
+    }
+}
+
 function journal_check(   i, missing, end_state, verify, changed, wt_present, wt, jnew, jd, jv, br, rv) {
     gate_check("journal")
+    journal_conditional_check()
     missing = 0
     for (i = 1; i <= 11; i++) {
         if (!has_section(JOURNAL_SECS[i])) {

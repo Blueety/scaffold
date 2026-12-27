@@ -7,6 +7,7 @@ delivery:
 verification:
 blocked_reason:
 verification_record:
+conditional_process: yes
 -->
 
 # 执行日志
@@ -21,6 +22,8 @@ verification_record:
        并在正文写一行 `恢复条件: ...`）。
      `verification_record:` ∈ yes（新格式标记：有「## 验证记录」「## 抖动登记」两节；旧 journal 没有这个键时
        按旧格式豁免）。
+     `conditional_process:` = yes（条件层新格式标记：有「## 发布记录」「## 依赖登记」
+       「## 安全审查」「## CI 兜底」四节；旧 journal 没有这个键时按旧格式豁免）。
      头块里留空 = 还没填；写歪了闸门会报违规并给出正确写法。
      一致性：DONE ⇒ delivery=delivered 且 verification≠unchecked；
      DONE_WITH_CONCERNS ⇒ delivery=partial 或 verification=isolated / unchecked；
@@ -108,6 +111,48 @@ verification_record:
 | 套件 | 失败形态 | 单跑复现结果 | 处置 |
 |---|---|---|---|
 | 无 | — | — | — |
+
+## 发布记录
+
+<!-- 条件层（新格式 journal 必填本节）：按 `docs/project-profile.md` 与本次发版触发填。
+     标「已发布」却没有冒烟结果 / 版本 / 时间 / 观察窗口会被闸门打回。
+     没发版写「否 / 不适用」并给理由；线上服务 / 对外发布项目收尾时也要明确是否发布。 -->
+
+- **是否发布**: <是 / 否 / 不适用>
+- **发布版本**: <已发布时必填，例如 1.4.0>
+- **发布时间**: <已发布时必填，例如 2026-12-27T10:30+08:00>
+- **冒烟结果**: <已发布时必填：实际跑的冒烟命令与结果，例如 `bash scripts/smoke.sh` 通过>
+- **观察窗口**: <已发布时必填：观察多久 / 指标正常 / 无事故>
+- **发布不适用理由**: <否 / 不适用时必填>
+
+## 依赖登记
+
+<!-- 条件层（新格式 journal 必填本节）：新增依赖必须写来源与用途；
+     本次提交改了 lockfile 时闸门会核对该节是否有对应登记。无新增写「无」。 -->
+
+| 依赖 | 来源 | 用途 |
+|---|---|---|
+| 无 | — | — |
+
+## 安全审查
+
+<!-- 条件层（新格式 journal 必填本节）：动登录 / 权限 / 支付 / 密钥 / 对外输入解析时触发，
+     按 `skills/security-review/SKILL.md` 完成越权 / 注入 / 密钥落盘 / 日志泄密四项。
+     触发时「结论」写通过 / 不通过；未触发写否并给理由（`auth: yes` 时也要明确是否触发）。 -->
+
+- **是否触发**: <是 / 否>
+- **审查依据**: <触发时必填：发现摘要 / review.md 引用；未触发写检查过的改动范围>
+- **安全审查结论**: <通过 / 不通过 / 不适用>
+- **安全不适用理由**: <未触发时必填>
+
+## CI 兜底
+
+<!-- 条件层（新格式 journal 必填本节）：仓库有 CI 配置（如 `.github/workflows/gates.yml`）
+     就写路径；没有 CI 时必须写「无 CI 兜底」+ 理由与本地替代命令，否则闸门打回。 -->
+
+- **CI 配置**: <`.github/workflows/gates.yml` / 无>
+- **无 CI 兜底**: <有 CI 时写「无」；无 CI 时写本地替代：提交前手动 `bash scripts/check-gates.sh` + 受影响集>
+- **CI 理由**: <无 CI 时必填：为什么没有 CI、本地兜底怎么保证>
 
 ## 遇到的问题
 

@@ -19,6 +19,9 @@ my-project-name/
 ├── README.md              # 项目说明
 ├── .gitignore             # Git 忽略规则
 ├── .gitattributes         # 锁 LF（脚本与钩子在 Linux/macOS 上必须无 CRLF）
+├── .github/
+│   └── workflows/
+│       └── gates.yml      # 示例 CI：push / PR 跑闸门全量 + 受影响集
 ├── .scaffold-kinds        # 模板文件分类：mechanism 本地一改就取模板 / content 按内容合并
 ├── gate.conf              # 闸门单项超时与总预算（content：本地校准，同步不覆盖已有文件）
 ├── src/                   # 源代码目录（空）
@@ -34,6 +37,8 @@ my-project-name/
 │   ├── commands.md        # 命令说明
 │   ├── pitfalls.md        # 易错点记录
 │   ├── defect-baseline.md  # 缺陷判据基线（可选；样例可按语言删，删完要自己填一节）
+│   ├── project-profile.md  # 项目画像四键（默认全 no；改画像走 T2 独立审查）
+│   ├── release.md         # 发布手册（版本 / changelog / 灰度 / 回滚 / 观察项 / 分支保护）
 │   ├── adr/
 │   │   └── README.md      # 决策记录规范（为什么这么做）
 │   └── agents/
@@ -48,7 +53,8 @@ my-project-name/
 │       ├── plan.md
 │       ├── journal.md
 │       ├── review.md      # 审查裁决单（T2 / T3 必填）
-│       └── slice.md       # 大需求拆切片时用（也承载决策条目）
+│       ├── slice.md       # 大需求拆切片时用（也承载决策条目）
+│       └── postmortem.md  # 事故复盘：时间线 / 影响 / 根因 / 闸门盲区 / 新检查
 └── skills/
     ├── bug-fix/
     │   └── SKILL.md       # Bug 修复流程（含闸门 A / B）
@@ -66,8 +72,10 @@ my-project-name/
     │   └── SKILL.md       # 外查一手资料（后台子 agent + 带引用的 md）
     ├── tdd/
     │   └── SKILL.md       # 测试驱动（seam 先约定）
-    └── user-walkthrough/
-        └── SKILL.md       # 真实用户路径走查（按档位由实现者 / 审查者 / 独立验证者执行）
+    ├── user-walkthrough/
+    │   └── SKILL.md       # 真实用户路径走查（按档位由实现者 / 审查者 / 独立验证者执行）
+    └── security-review/
+        └── SKILL.md       # 安全专项审查（越权 / 注入 / 密钥落盘 / 日志泄密）
 ```
 
 ## 改完要跑
@@ -82,6 +90,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-tree.ps1
 bash scripts/fixtures/gate-test.sh     # 闸门判据，约 20–30 分钟
 bash scripts/fixtures/update-test.sh   # 更新器，约 2–4 分钟
 bash scripts/fixtures/name-test.sh     # 项目名接受集，约 1 分钟（没有 PowerShell 的机器会跳过）
+bash scripts/fixtures/profile-test.sh  # 三种画像 + 旧项目 + scaffold-update 同步实测，约十几秒
 # 项数不写在这里：它每加一条断言就漂一次（闸门 check_doc_counts 会拦）。
 # 真实数字看各自的收尾输出（PASS n / FAIL m）。
 ```
@@ -94,8 +103,8 @@ bash scripts/fixtures/name-test.sh     # 项目名接受集，约 1 分钟（没
 
 | 任务 | 跑什么 | 为什么是这个平台 |
 |---|---|---|
-| `windows` | `check-tree.ps1` 全量 + 三个 fixture | 唯一能做「树 vs 两脚本产物」全量比对的平台 |
-| `linux` | `templates/` vs `init.sh` 产物逐字节比对 + 三个 fixture（项目名一致性那项会跳过） | 覆盖 GNU 工具链；比对前按项目名展开占位符 |
+| `windows` | `check-tree.ps1` 全量 + 四个 fixture | 唯一能做「树 vs 两脚本产物」全量比对的平台 |
+| `linux` | `templates/` vs `init.sh` 产物逐字节比对 + 四个 fixture（项目名一致性那项会跳过） | 覆盖 GNU 工具链；比对前按项目名展开占位符 |
 | `macos` | 用系统 `/bin/bash`（3.2）生成项目，再用系统 `/bin/sh` 跑闸门 | 证明生成的项目不依赖 bash 4。macOS 的 `/bin/sh` 是 bash 3.2 的 POSIX 模式；Linux 的 `/bin/sh` 是 dash，会死在数组语法上 |
 
 分发的 sh 脚本不许用进程替换 `< <(...)`：macOS 的 `/bin/sh` 会让整个文件解析失败，闸门一行都跑不到。`gate-test` 的 `G-tpl` 静态拦这条，`G-mb` 拦 awk 里的多字节方括号（Windows 的 gawk 按字节比，会把中文路径从中间切开）。
