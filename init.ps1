@@ -227,4 +227,5 @@ Write-Host "Next steps:" -ForegroundColor Yellow
 Write-Host "  cd $ProjectName"
 Write-Host "  1. Initialize your tech stack (npm init, create-next-app, etc.)"
 Write-Host "  2. Ask your local agent to fill in AGENTS.md, CONTEXT.md and docs/"
-Write-Host "  3. git add . && git commit -m 'init: project scaffold + tech stack'"
+Write-Host "  3. Edit docs/project-profile.md for the real project type (default is lightest: all no; profile changes need T2 independent review)"
+Write-Host "  4. git add . && git commit -m 'init: project scaffold + tech stack'"

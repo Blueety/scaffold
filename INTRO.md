@@ -54,11 +54,14 @@ Phase 3 内部按档位分流（T0 免检、T1 落 plan 后直接做、T2 / T3 �
 | `docs/pitfalls.md` | 踩过的坑：问题 / 现象 / 原因 / 解决 |
 | `docs/adr/` | 决策记录 |
 | `docs/agents/` | 三个角色的提示词（架构师 / 执行者 / 验证者）+ 任务分级 |
-| `skills/` | 9 个流程：tdd、refactor、bug-fix、pre-review、receiving-review、research、repo-audit、self-audit、user-walkthrough |
-| `tasks/README.md` | 任务目录怎么建、怎么归档、闸门升级后的存量违规怎么治 |
-| `tasks/_template/` | prd、plan、journal、review、slice 五个模板 |
-| `scripts/check-gates.sh` `.awk` | 闸门检查器 |
+| `docs/project-profile.md` | 项目画像四键（线上服务 / 存量数据 / 登录权限 / 对外发布）；默认全 no，改画像走 T2 独立审查 |
+| `docs/release.md` | 发布手册：版本 / changelog / 灰度 / 回滚 / 观察项 / 分支保护指引 |
+| `skills/` | 10 个流程：tdd、refactor、bug-fix、pre-review、receiving-review、research、repo-audit、self-audit、user-walkthrough、security-review |
+| `tasks/README.md` | 任务目录怎么建、怎么归档、条件层字段、闸门升级后的存量违规怎么治 |
+| `tasks/_template/` | prd、plan、journal、review、slice、postmortem 六个模板 |
+| `scripts/check-gates.sh` `.awk` | 闸门检查器（核心层 + 画像层 + 触发层 + 敏感路径升级） |
 | `.githooks/` | `pre-commit` 提交时跑 `--staged --incremental`；`pre-merge-commit` 合并时跑 `--staged` 全量；`pre-push` 推送前补一次工作区全量（不读增量缓存） |
+| `.github/workflows/` | 示例 CI `gates.yml`：push / PR 跑闸门全量 + 受影响集；分支保护设 required check、禁强推 |
 | `src/` | 空目录，你的代码 |
 
 ## 一个任务走一遍
@@ -84,6 +87,8 @@ flowchart TD
 ```
 
 真实用户路径走查不是「接口测试全绿就算过」：T0 豁免；T1 由实现者从真实用户入口走一遍；T2 由独立审查者走（能起界面 / 运行就自己走，起不了就核对执行者按同一 skill 提供的证据，并在 `review.md` 写明来源是审查者实测还是执行者提供）；T3 或面向用户交付派全新上下文的**独立验证者**，只给产品入口、使用说明、`prd.md` 验收标准与测试账号，不看代码 / plan 实现细节 / diff / 会话历史。走不通就打回，修完重走完整路径；失败记录保留，未通过不许 `DONE`。面向用户的 T2 / T3 切片任务在 plan 指定最早端到端检查点切片，早期冒烟只走主路径子集，收尾走查补分支、不重走未变路径。
+
+条件层按三层启停：核心层永远查（证据先于断言、闸门绿才提交、不丢代码和数据、journal 记实际结果）；画像层按 `docs/project-profile.md` 四键（`online_service` / `existing_data` / `auth` / `public_release`，默认全 no，语义固定、不许第五键）启停发布影响 / 数据影响 / 非功能预算 / 发布记录 / 安全审查 / 依赖登记；触发层按本次改动启停（动表结构 → 数据迁移；动登录 / 权限 / 支付 → 安全审查；要发版 → 发布记录；新增依赖 → 依赖登记）。不适用写理由、可被审查者打回；误报在画像 / plan 的 `## 豁免` 写项 / 理由 / 到期复查（YYYY-MM-DD），过期重新警告。旧项目没有画像文件时只查核心层并提示补画像，不拦截。敏感路径（auth / 支付 / CI 配置 / 闸门 / 画像文件）改动强制 T2 / T3 + 独立 `review.md`；画像漂移只警告；无 CI 配置时 journal 必须写「无 CI 兜底 + 理由」；事故复盘用 `postmortem.md` 且必须产出一条新闸门或套件。条件化环节：自用工具 PRD 可一句话需求、research 选型触发、TDD 逻辑 / bug 触发（纯文案样式用截图 / 测量替代）、无界面项目走查走 API 调用方路径、ADR 面向长期项目。
 
 新模板从 T1 起带几项秒级字段：`plan.md` 的 `rev`（初始 1，修订 +1 并在「修订记录」写一行）；`journal.md` 收尾写 `delivery` / `verification` 双轴（与 `status` 一致）、`## 结束状态` 记「计划收尾 rev」并与 plan 的 `rev` 对账、阻塞时写 `blocked_reason` 与固定行 `恢复条件: ...`、「下一步」每条写 `分级: 必须/建议` 与 `去向:`（DONE 时「必须」项须指向已建的真实后续任务目录）；切片写文件范围（每行一个路径、不许 glob、目录以 `/` 结尾，completed 时 delivery=delivered 并填 verification）。T2 / T3 再加 `target_delivery` / `target_verification`（双轴目标）、`confidence`（按最弱一步定级；最弱假设或证据引用行）、验收-证据映射表（「无」行须带理由），journal 双轴与目标对账，审查者贴 `git diff --stat` 做范围对账。旧任务文件没有这些新键时按旧格式豁免。
 

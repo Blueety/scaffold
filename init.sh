@@ -220,7 +220,7 @@ fi
 if ! git_init_err="$(git -C "$TARGET_DIR" init 2>&1 >/dev/null)"; then
     echo "错误: git init 失败"
     if [ -n "$git_init_err" ]; then printf '%s\n' "$git_init_err" | sed 's/^/  /'; fi
-    echo "项目文件已创建在 $TARGET_DIR，但没有初始化 git 仓库。"
+    echo "项目文件已创建在 ${TARGET_DIR}，但没有初始化 git 仓库。"
     echo "确认 git 已安装后重试: cd $TARGET_DIR && git init"
     exit 1
 fi
@@ -266,4 +266,5 @@ echo "下一步:"
 echo "  cd $PROJECT_NAME"
 echo "  1. 初始化技术栈 (npm init, create-next-app, uv init 等)"
 echo "  2. 让本地 Agent 帮你填写 AGENTS.md、CONTEXT.md 和 docs/"
-echo "  3. git add . && git commit -m 'init: 项目脚手架 + 技术栈'"
+echo "  3. 按项目实际改 docs/project-profile.md 画像（默认最轻：四项全 no；改画像走 T2 独立审查）"
+echo "  4. git add . && git commit -m 'init: 项目脚手架 + 技术栈'"

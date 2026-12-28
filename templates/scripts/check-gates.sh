@@ -171,6 +171,24 @@
 #          把 T2 的活拆成两次提交就能溜过去。只查低报：T0 / T1 的档位声明不再等人确认，
 #          这条是它的机械底线。只数模块根下的文件（文档、tasks/ 不计），阈值对齐 6 条信号。
 #
+#   - 条件层（更新器 current）：docs/project-profile.md 四键（online_service / existing_data /
+#     auth / public_release，值只认 yes / no，缺键 / 非法值拦；`## 变更记录` 须有内容）。
+#     文件缺失时 profile 项只提示补画像、不拦截（旧项目只查核心层）。漂移扫描（迁移目录 /
+#     部署配置 / lockfile / 登录依赖）只输出 [!] 警告；误报在画像 `## 豁免` 写 项 / 理由 /
+#     到期复查 YYYY-MM-DD，过期重新警告。plan.md / journal.md 头块有 `conditional_process: yes`
+#     且画像存在时：T2 / T3 plan 的「发布影响」「数据影响」「非功能预算」「并行评估」按画像与
+#     触发检查必填或「不适用 + 理由」（串行切片须写理由；豁免过期无效）；新格式 journal 的
+#     「发布记录」（已发布必须有冒烟结果）、「依赖登记」（lockfile 变化对应来源 + 用途）、
+#     「安全审查」（auth 敏感路径触发时结论必须通过）、「CI 兜底」（无 CI 配置须声明）检查。
+#     旧 plan / journal 无该键时整体豁免。首次提交（尚无 HEAD）不触发敏感路径升级。
+#   - 敏感路径（仅 --staged，sensitive 项）：auth / 登录 / 会话 / 权限 / 支付 / 密钥路径、
+#     CI 配置（.github/workflows/ 等）、闸门文件（scripts/check-gates.* / .githooks/ /
+#     gate.conf）与 docs/project-profile.md 的改动，必须属于一个 T2 / T3
+#     任务（plan「相关文件」写明）且已有非空 review.md；画像修改还须在 diff 里给 `## 变更记录`
+#     加一行（新增含 `|` 的行）。不看作者声明的档位。语义权限改动机器判不了，靠审查者。
+#   - postmortem.md（任务目录下可出现）：时间线 / 影响 / 根因 / 为什么闸门没逮住 / 补什么新检查
+#     五节必须有实质内容，且补什么新检查不能写「无」。
+#
 # 不覆盖（判断性内容，留在 skills/ 里由人确认）：
 #   双轴不合并、走查质量（内容是否真的走过、证据是否充分）、一次性产物是否按生效口径摆放、命令是否真跑过、
 #   档位**高报**（声明得比实际大），以及 6 条信号里的跨模块 / 动公开接口 /
@@ -194,6 +212,12 @@ set -u
 trap '' PIPE
 
 violations=0
+
+# 条件层（画像 / 触发 / 敏感路径）的状态。--_gate-item worker 是新进程，顶层初始化会重跑。
+TODAY="$(date +%Y-%m-%d 2>/dev/null || true)"
+PROFILE_EXISTS=0; PROFILE_ONLINE=no; PROFILE_DATA=no; PROFILE_AUTH=no; PROFILE_RELEASE=no
+TRIG_DATA=0; TRIG_RELEASE=0; TRIG_AUTH=0; TRIG_NONFUNC=0
+LOCKFILE_CHANGED=0; ADDED_DEPS=""; HAS_CI=1
 
 # 闸门 B 的文件级豁免声明。只有这一种写法（ASCII、行尾不许多余空白）：
 # 声明在允许写注释的位置的第一行——首行是 shebang 的脚本看第二行。
@@ -243,7 +267,7 @@ SELF="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/$(basename "$0")"
 if [ -n "${BASH:-}" ]; then SH_BIN="$BASH"; else SH_BIN="/bin/sh"; fi
 
 # 每项检查的固定顺序（耗时表按这个顺序打印，没跑到的项标 skipped）。
-IT_NAMES=(prepare hooks gate_b debt architecture links adr doc_counts anchors task_files scale review_by_scope)
+IT_NAMES=(prepare hooks gate_b debt architecture profile links adr doc_counts anchors task_files scale review_by_scope sensitive)
 IT_STATUS=()
 IT_ELAPSED=()
 IT_LIMIT=()
@@ -344,6 +368,7 @@ CONF_LIMIT_HOOKS=""
 CONF_LIMIT_GATE_B=""
 CONF_LIMIT_DEBT=""
 CONF_LIMIT_ARCHITECTURE=""
+CONF_LIMIT_PROFILE=""
 CONF_LIMIT_LINKS=""
 CONF_LIMIT_ADR=""
 CONF_LIMIT_DOC_COUNTS=""
@@ -351,15 +376,16 @@ CONF_LIMIT_ANCHORS=""
 CONF_LIMIT_TASK_FILES=""
 CONF_LIMIT_SCALE=""
 CONF_LIMIT_REVIEW_BY_SCOPE=""
+CONF_LIMIT_SENSITIVE=""
 CONF_LIMIT_TOTAL=""
 
 conf_reset() {
     CONF_SET="|"
     CONF_LIMIT_DEFAULT=""; CONF_LIMIT_PREPARE=""; CONF_LIMIT_HOOKS=""
     CONF_LIMIT_GATE_B=""; CONF_LIMIT_DEBT=""; CONF_LIMIT_ARCHITECTURE=""
-    CONF_LIMIT_LINKS=""; CONF_LIMIT_ADR=""; CONF_LIMIT_DOC_COUNTS=""
+    CONF_LIMIT_PROFILE=""; CONF_LIMIT_LINKS=""; CONF_LIMIT_ADR=""; CONF_LIMIT_DOC_COUNTS=""
     CONF_LIMIT_ANCHORS=""; CONF_LIMIT_TASK_FILES=""; CONF_LIMIT_SCALE=""
-    CONF_LIMIT_REVIEW_BY_SCOPE=""; CONF_LIMIT_TOTAL=""
+    CONF_LIMIT_REVIEW_BY_SCOPE=""; CONF_LIMIT_SENSITIVE=""; CONF_LIMIT_TOTAL=""
 }
 
 conf_has_key() {
@@ -375,6 +401,7 @@ conf_set_value() {
         limit.gate_b)           CONF_LIMIT_GATE_B="$2" ;;
         limit.debt)             CONF_LIMIT_DEBT="$2" ;;
         limit.architecture)     CONF_LIMIT_ARCHITECTURE="$2" ;;
+        limit.profile)          CONF_LIMIT_PROFILE="$2" ;;
         limit.links)            CONF_LIMIT_LINKS="$2" ;;
         limit.adr)              CONF_LIMIT_ADR="$2" ;;
         limit.doc_counts)       CONF_LIMIT_DOC_COUNTS="$2" ;;
@@ -382,6 +409,7 @@ conf_set_value() {
         limit.task_files)       CONF_LIMIT_TASK_FILES="$2" ;;
         limit.scale)            CONF_LIMIT_SCALE="$2" ;;
         limit.review_by_scope)  CONF_LIMIT_REVIEW_BY_SCOPE="$2" ;;
+        limit.sensitive)        CONF_LIMIT_SENSITIVE="$2" ;;
         limit.total)            CONF_LIMIT_TOTAL="$2" ;;
     esac
 }
@@ -394,6 +422,7 @@ conf_get_value() {
         limit.gate_b)           printf '%s' "$CONF_LIMIT_GATE_B" ;;
         limit.debt)             printf '%s' "$CONF_LIMIT_DEBT" ;;
         limit.architecture)     printf '%s' "$CONF_LIMIT_ARCHITECTURE" ;;
+        limit.profile)          printf '%s' "$CONF_LIMIT_PROFILE" ;;
         limit.links)            printf '%s' "$CONF_LIMIT_LINKS" ;;
         limit.adr)              printf '%s' "$CONF_LIMIT_ADR" ;;
         limit.doc_counts)       printf '%s' "$CONF_LIMIT_DOC_COUNTS" ;;
@@ -401,6 +430,7 @@ conf_get_value() {
         limit.task_files)       printf '%s' "$CONF_LIMIT_TASK_FILES" ;;
         limit.scale)            printf '%s' "$CONF_LIMIT_SCALE" ;;
         limit.review_by_scope)  printf '%s' "$CONF_LIMIT_REVIEW_BY_SCOPE" ;;
+        limit.sensitive)        printf '%s' "$CONF_LIMIT_SENSITIVE" ;;
         limit.total)            printf '%s' "$CONF_LIMIT_TOTAL" ;;
     esac
 }
@@ -425,9 +455,9 @@ load_gate_conf() { # $1=文件（空/不存在用默认） $2=显示名
         val="$(trim_ws "$val")"
         case "$key" in
             limit.default|limit.prepare|limit.hooks|limit.gate_b|limit.debt|\
-            limit.architecture|limit.links|limit.adr|limit.doc_counts|\
+            limit.architecture|limit.profile|limit.links|limit.adr|limit.doc_counts|\
             limit.anchors|limit.task_files|limit.scale|limit.review_by_scope|\
-            limit.total) ;;
+            limit.sensitive|limit.total) ;;
             *)
                 printf '  [x] 配置错误: %s:%s: 未知配置键 %s\n' "$label" "$lineno" "$key" >&2
                 return 2
@@ -1105,21 +1135,43 @@ debt_ledger() {
 emit_violations() {
     [ -n "$1" ] || return 0
     printf '%s\n' "$1"
-    # 数**非空行**。调用方攒出来的字符串常常以换行结尾（`out="$out$line\n"`），
-    # `<<<` 又会补一个换行，于是末尾多出一条空行被算成 1 项违规——
-    # 屏幕上显示 4 条，收尾却写「闸门检查失败：5 项」。
+    # 只数 `  [x] ` 开头的违规行。`  [!]` 是显式提示（如条件检查不适用 + 依据），
+    # 打印但不计入违规；调用方攒出来的字符串末行换行也不再多算一条。
     local n=0 l
-    while IFS= read -r l; do [ -n "$l" ] && n=$((n + 1)); done <<< "$1"
+    while IFS= read -r l; do
+        case "$l" in '  [x] '*) n=$((n + 1)) ;; esac
+    done <<< "$1"
     violations=$((violations + n))
 }
 
-# $1 = 判定种类（plan / prd / journal / slice / review），$2 = 文件
-run_check() { emit_violations "$(awk -v kind="$1" -v fpath="$2" -f "$AWK_PROG" "$2")"; }
+# 判定器里大量用 `==` / `!=` 对比中文字段值（「无」「不适用」「是否发版」等）。
+# macOS 自带的 BWK awk（awk version 20200816）在 UTF-8 locale 下把多字节字符当零权重
+# 比较：`"月謝" == "交通費"` 也返回真，于是中文值会被误判成占位符 / 空值 / 命中。
+# 所以所有读项目内容的 awk 一律带 LC_ALL=C，按字节比——C locale 下各平台结论一致，
+# 不是只绕 macOS。这与 check_links / check_doc_counts / 债务检查早就在做的口子相同。
+#
+# $1 = 判定种类（plan / prd / journal / slice / review / profile / postmortem），$2 = 文件
+run_check() {
+    emit_violations "$(LC_ALL=C awk -v kind="$1" -v fpath="$2" \
+        -v today="$TODAY" -v prof_exists="$PROFILE_EXISTS" \
+        -v prof_online="$PROFILE_ONLINE" -v prof_data="$PROFILE_DATA" \
+        -v prof_auth="$PROFILE_AUTH" -v prof_release="$PROFILE_RELEASE" \
+        -v trig_data="${CUR_TRIG_DATA:-$TRIG_DATA}" \
+        -v trig_release="${CUR_TRIG_RELEASE:-$TRIG_RELEASE}" \
+        -v trig_auth="${CUR_TRIG_AUTH:-$TRIG_AUTH}" \
+        -v trig_nonfunc="${CUR_TRIG_NONFUNC:-$TRIG_NONFUNC}" \
+        -v lockfile_changed="$LOCKFILE_CHANGED" \
+        -v added_deps="$ADDED_DEPS" \
+        -v has_ci="$HAS_CI" \
+        -f "$AWK_PROG" "$2")"
+}
 
-check_plan()    { run_check plan    "$1"; }
-check_prd()     { run_check prd     "$1"; }
-check_journal() { run_check journal "$1"; }
-check_slice()   { run_check slice   "$1"; }
+check_plan()       { run_check plan       "$1"; }
+check_prd()        { run_check prd        "$1"; }
+check_journal()    { run_check journal    "$1"; }
+check_slice()      { run_check slice      "$1"; }
+check_profile()    { run_check profile    "$1"; }
+check_postmortem() { run_check postmortem "$1"; }
 
 # 同一任务目录里 plan / journal / 切片的跨文件一致性（双轴目标对账、
 # 映射表「无」行、cancelled 依赖、切片文件范围重叠等）。旧格式按旧格式豁免。
@@ -1133,9 +1185,9 @@ check_task_cross() {
         files+=("$f")
     done
     [ "${#files[@]}" -gt 0 ] || return 0
-    out="$(awk -v kind=task -v fpath="$d" -f "$AWK_PROG" "${files[@]}" 2>&1)" || rc=$?
+    out="$(LC_ALL=C awk -v kind=task -v fpath="$d" -f "$AWK_PROG" "${files[@]}" 2>&1)" || rc=$?
     if [ "$rc" -ne 0 ]; then
-        fail "跨文件一致性检查（$d）执行失败：awk 退出码 $rc —— $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
+        fail "跨文件一致性检查（${d}）执行失败：awk 退出码 $rc —— $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
         return
     fi
     emit_violations "$out"
@@ -1246,7 +1298,7 @@ check_links() {
     # gawk 会把它编码成 U+00E6（`æ`），中文路径就再也对不上了。C locale 下按字节输出。
     done < "$(LC_ALL=C awk -v kind=links -f "$AWK_PROG" "${files[@]}" 2>/dev/null | sort -u | feed)" > "$refs_tmp"
 
-    out="$(awk -F'\t' -v idx="$idx_tmp" '
+    out="$(LC_ALL=C awk -F'\t' -v idx="$idx_tmp" '
         BEGIN {
             while ((getline l < idx) > 0) {
                 if (l == "") continue
@@ -1284,7 +1336,7 @@ check_adr() {
         [ -f "$p" ] && adrs+=("$p")
     done
     [ "${#adrs[@]}" -gt 0 ] || return 0
-    emit_violations "$(awk -v kind=adr -f "$AWK_PROG" "${adrs[@]}" 2>/dev/null)"
+    emit_violations "$(LC_ALL=C awk -v kind=adr -f "$AWK_PROG" "${adrs[@]}" 2>/dev/null)"
 }
 
 # 代码里的决策锚点：`# 决策: ADR-0003`（`//` 同理）。
@@ -1373,14 +1425,14 @@ check_anchors() {
             *) note "锚点的 ADR 编号不是 4 位数字：$line"; continue ;;
         esac
         if [ "${#adrs[@]}" -eq 0 ]; then
-            note "锚点指向 ADR-$num，但 docs/adr/ 里还没有任何 ADR：$line"
+            note "锚点指向 ADR-${num}，但 docs/adr/ 里还没有任何 ADR：$line"
             continue
         fi
         found=0
         for id in "${adrs[@]}"; do
             [ "$id" = "$num" ] && { found=1; break; }
         done
-        [ "$found" -eq 1 ] || note "锚点指向 ADR-$num，但 docs/adr/ 里没有这个文件：$line"
+        [ "$found" -eq 1 ] || note "锚点指向 ADR-${num}，但 docs/adr/ 里没有这个文件：$line"
     done <<< "$hits"
     return 0
 }
@@ -1549,7 +1601,7 @@ check_review_by_scope() {
             while IFS= read -r rel; do
                 rel="${rel%$CR}"
                 [ -n "$rel" ] && rels+=("$rel")
-            done < "$(printf '%s\n' "$v" | awk -v kind=related -f "$AWK_PROG" - 2>/dev/null | feed)"
+            done < "$(printf '%s\n' "$v" | LC_ALL=C awk -v kind=related -f "$AWK_PROG" - 2>/dev/null | feed)"
         done
         [ "${#rels[@]}" -gt 0 ] || continue
         if [ -n "$entry_file" ]; then
@@ -1725,9 +1777,9 @@ task_is_high_tier() {
 # 没有判据，仍然靠人看 diff。只数 $MODULE_ROOT 下的文件——量的是「改了多少代码」，
 # 文档、tasks/ 不算。阈值对齐 docs/agents/任务分级.md 的 6 条信号表：文件数 ≥ 4 → T2 起。
 #
-# 只在 --staged 跑：全量自查没有「这次提交」这个基准。$3… = 本次改动涉及的任务目录。
+# 只在 --staged 跑：全量自查没有「这次提交」这个基准。${3}… = 本次改动涉及的任务目录。
 
-# 数 $MODULE_ROOT 下从 $1（可为空 = 只看索引）到索引的改动文件数。
+# 数 $MODULE_ROOT 下从 ${1}（可为空 = 只看索引）到索引的改动文件数。
 # -M：重命名算一次（和 `git diff --stat` 的文件数口径一致）；不认的话一次
 # src/a → src/b 会被数成 2 个文件，小改动被误判成 T2。
 count_code_changes() {
@@ -1879,7 +1931,7 @@ MODULE_ROOT="${MODULE_ROOT:-src}"
 # 表本身的解析在 check-gates.awk 的 kind=modules 里——和逐文件检查共用同一套
 # 注释剥离，省得两处对「注释算不算内容」有不同看法。
 declared_module_paths() {
-    awk -v kind=modules -f "$AWK_PROG" "$1" | sort -u
+    LC_ALL=C awk -v kind=modules -f "$AWK_PROG" "$1" | sort -u
 }
 
 # 目录与路径的**存在性**以工作区为准，不取索引：索引里没有「空目录」这个概念，
@@ -1929,7 +1981,7 @@ arch_module_dirs() {
     fi
     # 交集在 awk 里做：`find` 给真实存在的直接子目录，`ls-files` 给有内容的路径。
     # `mr` 为空或 `.` 时没有前缀可切，直接取第一段（模块根本身就是仓库根）。
-    awk -v mr="$mr" -v fold="$fold" -v dfile="$t/dirs" '
+    LC_ALL=C awk -v mr="$mr" -v fold="$fold" -v dfile="$t/dirs" '
         FILENAME == dfile { want[$0] = 1; next }
         {
             p = $0
@@ -2029,7 +2081,7 @@ check_architecture() {
         [ -n "$p" ] || continue
         case "$mr_norm/" in "$p/"*) continue ;; esac
         arch_path_exists "$root" "$p" \
-            || fail "docs/architecture.md 声明了模块「$p」，但它不存在"
+            || fail "docs/architecture.md 声明了模块「${p}」，但它不存在"
     done
 
     # 规则 2：$MODULE_ROOT 下的直接子目录必须被某个声明覆盖。
@@ -2057,7 +2109,7 @@ check_architecture() {
                 case "$d/" in "$q/"*) covered=1; break ;; esac
             done
             [ "$covered" -eq 1 ] \
-                || fail "「$d」是 $MODULE_ROOT 下的模块目录，但 docs/architecture.md 的模块表里没有它"
+                || fail "「${d}」是 $MODULE_ROOT 下的模块目录，但 docs/architecture.md 的模块表里没有它"
         done < "$(arch_module_dirs "$staged" "$root" "$mr_norm" "$fold" | feed)"
     fi
 
@@ -2250,7 +2302,7 @@ check_hooks_config() {
     esac
     for f in .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push; do
         [ -f "$root/$f" ] || continue
-        if [ -n "$(git -C "$root" ls-files -s -- "$f" 2>/dev/null | awk '$1 != "100755"')" ]; then
+        if [ -n "$(git -C "$root" ls-files -s -- "$f" 2>/dev/null | LC_ALL=C awk '$1 != "100755"')" ]; then
             fail "$f 在索引里不是可执行文件（100755）—— clone 到 Linux / macOS 后 git 会静默跳过这个钩子。跑 \`git update-index --chmod=+x $f\`"
         fi
     done
@@ -2265,13 +2317,418 @@ check_hooks_config() {
     fi
 }
 
+# ---------------------------------------------------------------- 条件层：画像 / 漂移 / 触发 / 敏感路径
+
+# 画像键值解析（当前工作目录 = --staged 的索引物化树或全量工作区根）。
+# 文件缺失时只关条件层（旧项目不拦截）；语法与缺键由 awk kind=profile 报。
+profile_load() {
+    PROFILE_EXISTS=0; PROFILE_ONLINE=no; PROFILE_DATA=no; PROFILE_AUTH=no; PROFILE_RELEASE=no
+    [ -f docs/project-profile.md ] || return 0
+    PROFILE_EXISTS=1
+    local line val in_hdr=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$CR}"
+        if [ "$in_hdr" -eq 0 ]; then
+            [ "$line" = "<!-- gate" ] && in_hdr=1
+            continue
+        fi
+        [ "$line" = "-->" ] && break
+        case "$line" in
+            online_service:*)
+                val="${line#online_service:}"; val="$(trim_ws "$val")"
+                [ "$val" = "yes" ] && PROFILE_ONLINE=yes || PROFILE_ONLINE=no ;;
+            existing_data:*)
+                val="${line#existing_data:}"; val="$(trim_ws "$val")"
+                [ "$val" = "yes" ] && PROFILE_DATA=yes || PROFILE_DATA=no ;;
+            auth:*)
+                val="${line#auth:}"; val="$(trim_ws "$val")"
+                [ "$val" = "yes" ] && PROFILE_AUTH=yes || PROFILE_AUTH=no ;;
+            public_release:*)
+                val="${line#public_release:}"; val="$(trim_ws "$val")"
+                [ "$val" = "yes" ] && PROFILE_RELEASE=yes || PROFILE_RELEASE=no ;;
+        esac
+    done < docs/project-profile.md
+    return 0
+}
+
+path_is_data_trigger() {
+    local p
+    p="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+    case "$p" in
+        migrations/*|migration/*|*/migrations/*|*/migration/*|*schema*.sql|*.prisma|db/migrations/*|*/db/migrations/*|alembic/*|*/alembic/*|flyway/*|*/flyway/*)
+            return 0 ;;
+    esac
+    return 1
+}
+path_is_release_trigger() {
+    local p
+    p="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+    case "$p" in
+        changelog*|*/changelog*|release/*|*/release/*|.github/workflows/release*|*/release-*.yml|*/release-*.yaml|version.txt|*/version.txt)
+            return 0 ;;
+    esac
+    return 1
+}
+# auth / 支付 / 密钥路径：按路径段或文件名识别，避免 *auth* 误伤 author、token 误伤 tokenizer。
+path_is_auth_sensitive() {
+    local p
+    p="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+    case "$p" in
+        auth/*|*/auth/*|auth.*|*/auth.*|*/auth-*|*/authentication/*|*/authorization/*|\
+        login/*|*/login/*|*/login.*|*/signin*|*/oauth*|*/session/*|*/session.*|\
+        permission/*|*/permission/*|permissions/*|*/permissions/*|*/rbac/*|\
+        payment/*|*/payment/*|payment.*|*/payment-*|billing/*|*/billing/*|checkout/*|*/checkout/*|\
+        stripe/*|*/stripe/*|paypal/*|*/paypal/*|\
+        secret/*|*/secret/*|*/secret.*|secrets/*|*/secrets/*|\
+        credential/*|*/credential/*|credentials/*|*/credentials/*|\
+        token/*|*/token/*|*/token.*|*/token-*|tokens/*|*/tokens/*)
+            return 0 ;;
+    esac
+    return 1
+}
+path_is_auth_trigger() { path_is_auth_sensitive "$1"; }
+path_is_nonfunc_trigger() {
+    local p
+    p="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+    case "$p" in
+        *.css|*.scss|*.sass|*.less|*.html|*.htm|*.vue|*.svelte|*.jsx|*.tsx)
+            return 0 ;;
+    esac
+    return 1
+}
+is_lockfile_name() {
+    case "$1" in
+        package-lock.json|npm-shrinkwrap.json|pnpm-lock.yaml|yarn.lock|bun.lock|bun.lockb|Cargo.lock|poetry.lock|uv.lock|go.sum|Gemfile.lock|composer.lock|Pipfile.lock|flake.lock|pubspec.lock|packages.lock.json)
+            return 0 ;;
+    esac
+    return 1
+}
+
+# 敏感路径：auth / 支付 / CI 配置 / 闸门与画像文件。任务目录与普通文档不算。
+is_sensitive_path() {
+    local lc
+    lc="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+    case "$lc" in
+        tasks/*) return 1 ;;
+        docs/project-profile.md|gate.conf|scripts/check-gates.sh|scripts/check-gates.awk|.githooks/*|.github/workflows/*|.gitlab-ci.yml|.circleci/*|azure-pipelines.yml|jenkinsfile|.travis.yml)
+            return 0 ;;
+        docs/*) return 1 ;;
+    esac
+    path_is_auth_sensitive "$lc"
+}
+
+# 读取 `## 豁免` 段里的某条项：输出 active / expired / invalid / none。
+profile_exemption_state() { # $1=file $2=signal $3=today
+    [ -f "$1" ] || { printf 'none'; return 0; }
+    LC_ALL=C awk -v sig="$2" -v today="$3" '
+        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        function evaluate() {
+            if (item != sig || state == "active") return
+            if (reason == "" || date !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) {
+                if (state == "") state = "invalid"
+                return
+            }
+            if (today == "" || date >= today) state = "active"
+            else if (state != "active") state = "expired"
+        }
+        /^## 豁免/ { insec = 1; next }
+        /^## / { if (insec) { evaluate(); insec = 0 } }
+        insec && /^[ \t]*- \*\*项\*\*:/ { evaluate(); item = $0; sub(/^[^:]*:[ \t]*/, "", item); item = trim(item); reason = ""; date = ""; next }
+        insec && /^[ \t]*- \*\*理由\*\*:/ { reason = $0; sub(/^[^:]*:[ \t]*/, "", reason); reason = trim(reason); next }
+        insec && /^[ \t]*- \*\*到期复查\*\*:/ { date = $0; sub(/^[^:]*:[ \t]*/, "", date); date = trim(date); next }
+        END { if (insec) evaluate(); print (state == "" ? "none" : state) }
+    ' "$1" 2>/dev/null
+}
+
+drift_note() { # $1=signal $2=message
+    local st
+    st="$(profile_exemption_state docs/project-profile.md "$1" "$TODAY")"
+    case "$st" in
+        active)
+            note "画像漂移已豁免（${1}）：$2" ;;
+        expired)
+            note "画像漂移豁免已过期（${1}，到期复查已过）重新警告：$2 —— 请重新确认并更新 docs/project-profile.md 的 ## 豁免 到期复查日期（不许永久豁免）" ;;
+        invalid)
+            note "画像漂移豁免写法无效（${1}）：需 项 / 理由 / 到期复查 YYYY-MM-DD；仍警告：$2" ;;
+        *)
+            note "画像漂移警告（${1}）：$2 —— 与 docs/project-profile.md 不符；若画像该改则更新（改画像走 T2 独立审查），若误报在 docs/project-profile.md 的 ## 豁免 写 项 / 理由 / 到期复查 YYYY-MM-DD" ;;
+    esac
+}
+
+# 漂移信号只做常量级 / 限深探测（不遍历整棵源码树，避免大仓库把条件层拖慢）。
+signal_migration_present() {
+    local d f
+    for d in migrations migration db/migrations prisma/migrations supabase/migrations alembic/versions flyway/sql; do
+        [ -d "$d" ] && return 0
+    done
+    for f in schema.sql db/schema.sql schema.prisma prisma/schema.prisma; do
+        [ -f "$f" ] && return 0
+    done
+    return 1
+}
+signal_deploy_present() {
+    local f d
+    for f in Dockerfile docker-compose.yml docker-compose.yaml compose.yml compose.yaml Procfile vercel.json netlify.toml fly.toml render.yaml railway.json app.yaml serverless.yml wrangler.toml; do
+        [ -f "$f" ] && return 0
+    done
+    for d in k8s deploy helm infra; do
+        [ -d "$d" ] && return 0
+    done
+    for f in .github/workflows/deploy*; do
+        [ -f "$f" ] && return 0
+    done
+    return 1
+}
+signal_lockfile_present() {
+    local f d
+    for f in package-lock.json npm-shrinkwrap.json pnpm-lock.yaml yarn.lock bun.lock bun.lockb Cargo.lock poetry.lock uv.lock go.sum Gemfile.lock composer.lock Pipfile.lock flake.lock pubspec.lock packages.lock.json; do
+        [ -f "$f" ] && return 0
+    done
+    for d in */; do
+        case "$d" in .git/|node_modules/|tasks/|docs/|scripts/|skills/) continue ;; esac
+        for f in package-lock.json pnpm-lock.yaml yarn.lock go.sum Cargo.lock poetry.lock uv.lock; do
+            [ -f "$d$f" ] && return 0
+        done
+    done
+    return 1
+}
+signal_auth_present() {
+    local f d
+    for f in package.json pyproject.toml requirements.txt requirements-dev.txt Cargo.toml go.mod Gemfile composer.json; do
+        [ -f "$f" ] || continue
+        if grep -Eiq '(passport|jsonwebtoken|next-auth|@auth/|oauth|clerk|bcrypt|argon2|flask-login|spring-security|django\.contrib\.auth|firebase[^ ]*auth|supabase[^ ]*auth)' "$f" 2>/dev/null; then
+            return 0
+        fi
+    done
+    for d in src/auth src/login src/permission src/permissions app/auth app/login lib/auth server/auth api/auth pages/login pages/auth; do
+        [ -d "$d" ] && return 0
+    done
+    for f in src/auth.ts src/auth.js src/auth.py app/auth.ts app/auth.js; do
+        [ -f "$f" ] && return 0
+    done
+    return 1
+}
+
+# 画像项校验 + 漂移扫描（只警告不拦截；耗时只做限深扫描，不遍历大仓库）。
+check_profile_item() {
+    profile_load
+    if [ "$PROFILE_EXISTS" -eq 0 ]; then
+        note "未找到 docs/project-profile.md：只查核心层，条件层未启用（存量项目不拦截）。建议补画像（新模板随同步带入），填四项 yes/no 后启用对应条件层。"
+        return 0
+    fi
+    emit_violations "$(LC_ALL=C awk -v kind=profile -v fpath="docs/project-profile.md" -v today="$TODAY" -f "$AWK_PROG" docs/project-profile.md 2>/dev/null)"
+    if [ "$PROFILE_DATA" != "yes" ] && signal_migration_present; then
+        drift_note migration "检测到迁移 / 表结构文件，但画像 existing_data 是 no"
+    fi
+    if [ "$PROFILE_ONLINE" != "yes" ] && signal_deploy_present; then
+        drift_note deploy "检测到部署配置，但画像 online_service 是 no"
+    fi
+    if [ "$PROFILE_RELEASE" != "yes" ] && signal_lockfile_present; then
+        drift_note lockfile "检测到依赖 lockfile，但画像 public_release 是 no（自用应用可写豁免 + 到期复查日期）"
+    fi
+    if [ "$PROFILE_AUTH" != "yes" ] && signal_auth_present; then
+        drift_note auth_deps "检测到登录 / 权限相关依赖或文件，但画像 auth 是 no"
+    fi
+    return 0
+}
+
+# 当前工作区 / 物化树里有没有 CI 配置。
+compute_has_ci() {
+    HAS_CI=0
+    local f
+    for f in .github/workflows/*.yml .github/workflows/*.yaml .gitlab-ci.yml .circleci/config.yml azure-pipelines.yml Jenkinsfile .travis.yml; do
+        if [ -f "$f" ]; then HAS_CI=1; return 0; fi
+    done
+    return 0
+}
+
+# 本次 --staged 改动里采集触发层信号与 lockfile 新增依赖（只扫改动路径，不全仓遍历）。
+collect_staged_triggers() {
+    TRIG_DATA=0; TRIG_RELEASE=0; TRIG_AUTH=0; TRIG_NONFUNC=0
+    LOCKFILE_CHANGED=0; ADDED_DEPS=""
+    [ "$staged" -eq 1 ] || return 0
+    local p base deps=""
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        case "$p" in tasks/*) continue ;; esac
+        path_is_data_trigger "$p" && TRIG_DATA=1
+        path_is_release_trigger "$p" && TRIG_RELEASE=1
+        path_is_auth_trigger "$p" && TRIG_AUTH=1
+        path_is_nonfunc_trigger "$p" && TRIG_NONFUNC=1
+        base="${p##*/}"
+        if is_lockfile_name "$base"; then LOCKFILE_CHANGED=1; fi
+        case "$base" in
+            package.json)
+                deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n 's/^+[[:space:]]*"\([^"]*\)"[[:space:]]*:[[:space:]]*"[~^0-9<>=].*/\1/p')" ;;
+            go.mod)
+                deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n 's/^+[[:space:]]*\([^[:space:]]*\)[[:space:]]*v[0-9].*/\1/p')" ;;
+            requirements*.txt)
+                deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n 's/^+\([A-Za-z0-9_.-]*\).*/\1/p')" ;;
+            Gemfile)
+                deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n "s/^+[[:space:]]*gem[[:space:]]*['\"]\\([^'\"]*\\)['\"].*/\\1/p")" ;;
+            composer.json)
+                deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n 's/^+[[:space:]]*"\([a-z0-9_-]*\/[a-z0-9_-]*\)"[[:space:]]*:[[:space:]]*"[\^~0-9].*/\1/p')" ;;
+        esac
+    done < "$(git -C "$root" -c core.quotepath=false diff --cached --name-only --diff-filter=ACMRD 2>/dev/null | feed)"
+    if [ "$LOCKFILE_CHANGED" -eq 1 ] && [ -z "$(printf '%s' "$deps" | sed '/^[[:space:]]*$/d')" ]; then
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            base="${p##*/}"
+            case "$base" in
+                package-lock.json|npm-shrinkwrap.json)
+                    deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n 's/^+.*"node_modules\/\([^"]*\)".*/\1/p')" ;;
+                pnpm-lock.yaml)
+                    deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n 's/^+  *\/\{0,1\}\([^@: ]*\)@.*/\1/p')" ;;
+                yarn.lock)
+                    deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n 's/^+"\{0,1\}\([^@"]*\)@.*/\1/p')" ;;
+                Cargo.lock|poetry.lock|uv.lock)
+                    deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n 's/^+name = "\([^"]*\)".*/\1/p')" ;;
+                go.sum)
+                    deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n 's/^+\([^ ]*\) .*/\1/p')" ;;
+                Gemfile.lock)
+                    deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n 's/^+    \([A-Za-z0-9_.-]*\) (.*/\1/p')" ;;
+                composer.lock)
+                    deps="$deps
+$(git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | sed -n 's/^+.*"name": "\([^"]*\)".*/\1/p')" ;;
+            esac
+        done < "$(git -C "$root" -c core.quotepath=false diff --cached --name-only --diff-filter=ACMRD 2>/dev/null | feed)"
+    fi
+    ADDED_DEPS="$(printf '%s\n' "$deps" | sed '/^[[:space:]]*$/d' | sort -u | head -n 40 | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+    return 0
+}
+
+# 每个任务目录的触发信号 = 本次提交的全局触发 + 该任务 plan「相关文件」里的路径触发。
+load_task_triggers() { # $1=plan file
+    CUR_TRIG_DATA="$TRIG_DATA"
+    CUR_TRIG_RELEASE="$TRIG_RELEASE"
+    CUR_TRIG_AUTH="$TRIG_AUTH"
+    CUR_TRIG_NONFUNC="$TRIG_NONFUNC"
+    [ -f "$1" ] || return 0
+    local p
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        path_is_data_trigger "$p" && CUR_TRIG_DATA=1
+        path_is_release_trigger "$p" && CUR_TRIG_RELEASE=1
+        path_is_auth_trigger "$p" && CUR_TRIG_AUTH=1
+        path_is_nonfunc_trigger "$p" && CUR_TRIG_NONFUNC=1
+    done < "$(LC_ALL=C awk -v kind=related -f "$AWK_PROG" "$1" 2>/dev/null | feed)"
+    return 0
+}
+
+# 敏感路径自动升级审查：只看 --staged；首次提交（尚无 HEAD）不触发。
+# 要求每个敏感改动都落在某个 T2 / T3 任务的「相关文件」里，且该任务已有非空 review.md。
+# 不看作者声明的档位高低——T1 / T0 声明不算。
+check_sensitive() {
+    local root="$1"
+    [ "$staged" -eq 1 ] || return 0
+    git -C "$root" rev-parse -q --verify HEAD >/dev/null 2>&1 || return 0
+    local p
+    local -a sens=()
+    while IFS= read -r p; do
+        p="${p%$CR}"
+        [ -n "$p" ] || continue
+        case "$p" in tasks/*) continue ;; esac
+        if is_sensitive_path "$p"; then sens+=("$p"); fi
+    done < "$(git -C "$root" -c core.quotepath=false diff --cached --name-only -M --diff-filter=ACMRD 2>/dev/null | feed)"
+    [ "${#sens[@]}" -gt 0 ] || return 0
+
+    local d f tf rel high review_ok covered rels_set
+    local -a dirs=() rels=()
+    local seen=" "
+    while IFS= read -r f; do
+        f="${f#./}"
+        case "$f" in tasks/*/plan.md) ;; *) continue ;; esac
+        d="${f%/plan.md}"
+        case "$d" in tasks/_template|tasks/_archive|tasks/_archive/*) continue ;; esac
+        case "$seen" in *" $d "*) continue ;; esac
+        seen="$seen$d "
+        dirs+=("$d")
+    done < "$({ git -C "$root" -c core.quotepath=false ls-tree -r --name-only HEAD 2>/dev/null
+             git -C "$root" -c core.quotepath=false ls-files 2>/dev/null
+             find "$root/tasks" -mindepth 2 -maxdepth 2 -name plan.md 2>/dev/null | sed "s|^${root%/}/||"
+           } | feed)"
+
+    for p in "${sens[@]}"; do
+        covered=0
+        for d in ${dirs[@]+"${dirs[@]}"}; do
+            high=0
+            while IFS= read -r tf; do
+                [ -n "$tf" ] || continue
+                case "$tf" in
+                    "$d/plan.md"|"$d/prd.md"|"$d"/[0-9][-_]*.md|"$d"/[0-9][0-9][-_]*.md) ;;
+                    *) continue ;;
+                esac
+                if [ "$(plan_versions_tier "$root" "$tf")" = "yes" ]; then high=1; break; fi
+            done < "$({ git -C "$root" -c core.quotepath=false ls-files -- "$d" 2>/dev/null
+                     git -C "$root" -c core.quotepath=false ls-tree -r --name-only HEAD -- "$d" 2>/dev/null
+                     find "$root/$d" -maxdepth 1 -name '*.md' 2>/dev/null | sed "s|^${root%/}/||"
+                   } | sort -u | feed)"
+            [ "$high" -eq 1 ] || continue
+            review_ok=0
+            if git -C "$root" cat-file blob ":$d/review.md" 2>/dev/null | grep -q '[^[:space:]]'; then review_ok=1; fi
+            if git -C "$root" cat-file blob "HEAD:$d/review.md" 2>/dev/null | grep -q '[^[:space:]]'; then review_ok=1; fi
+            [ "$review_ok" -eq 1 ] || continue
+            rels=()
+            local v tmpf="$GATES_TMP/sens-plan"
+            for v in ":$d/plan.md" "HEAD:$d/plan.md"; do
+                if git -C "$root" cat-file blob "$v" > "$tmpf" 2>/dev/null; then
+                    while IFS= read -r rel; do
+                        rel="${rel%$CR}"
+                        [ -n "$rel" ] && rels+=("$rel")
+                    done < "$(LC_ALL=C awk -v kind=related -f "$AWK_PROG" "$tmpf" 2>/dev/null | feed)"
+                fi
+            done
+            if [ -f "$root/$d/plan.md" ]; then
+                while IFS= read -r rel; do
+                    rel="${rel%$CR}"
+                    [ -n "$rel" ] && rels+=("$rel")
+                done < "$(LC_ALL=C awk -v kind=related -f "$AWK_PROG" "$root/$d/plan.md" 2>/dev/null | feed)"
+            fi
+            for rel in ${rels[@]+"${rels[@]}"}; do
+                rel="${rel%/}"
+                case "$rel" in *'*'*|*'?'*|*'['*) continue ;; esac
+                case "$p" in "$rel"|"$rel"/*) covered=1; break ;; esac
+            done
+            [ "$covered" -eq 1 ] && break
+        done
+        if [ "$covered" -ne 1 ]; then
+            fail "$p: 敏感路径改动（auth / 支付 / CI 配置 / 闸门 / 画像）必须属于一个 T2 / T3 任务，且在「相关文件」里写明、已有非空 review.md（独立审查；不看作者声明）"
+        fi
+        if [ "$p" = "docs/project-profile.md" ] && git -C "$root" cat-file -e "HEAD:$p" 2>/dev/null; then
+            if ! git -C "$root" diff --cached -U0 -- "$p" 2>/dev/null | grep -E '^\+.*\|' >/dev/null; then
+                fail "docs/project-profile.md: 画像变更须在「## 变更记录」表加一行留痕（日期 / 改动 / 审查）"
+            fi
+        fi
+    done
+    return 0
+}
+
 # 任务目录循环（plan / prd / review / journal / 切片 / 未知文件名）。
 run_task_files() {
     local d seen="|" any s u
+    profile_load
+    collect_staged_triggers
+    compute_has_ci
     for d in "$@"; do
         case "$seen" in *"|$d|"*) continue ;; esac
         seen="$seen$d|"
         any=0
+        load_task_triggers "$d/plan.md"
+        if [ "$PROFILE_EXISTS" -eq 1 ] && [ -f "$d/plan.md" ] &&
+           ! sed -n '1,/^-->$/p' "$d/plan.md" 2>/dev/null | tr -d '\r' | grep -q '^conditional_process:'; then
+            note "$d/plan.md: 条件层检查不适用（旧格式没有 conditional_process 键，按旧格式豁免）"
+        fi
         if [ -f "$d/plan.md" ]; then
             printf '%s\n' "检查 $d/plan.md"
             check_plan "$d/plan.md"
@@ -2291,6 +2748,11 @@ run_task_files() {
             check_journal "$d/journal.md"
             any=1
         fi
+        if [ -f "$d/postmortem.md" ]; then
+            printf '%s\n' "检查 $d/postmortem.md"
+            check_postmortem "$d/postmortem.md"
+            any=1
+        fi
         for s in "$d"/[0-9][-_]*.md "$d"/[0-9][0-9][-_]*.md; do
             [ -f "$s" ] || continue
             printf '%s\n' "检查 $s"
@@ -2300,15 +2762,15 @@ run_task_files() {
         for u in "$d"/*.[mM][dD]; do
             [ -f "$u" ] || continue
             case "${u##*/}" in
-                plan.md|prd.md|journal.md|review.md) continue ;;
+                plan.md|prd.md|journal.md|review.md|postmortem.md) continue ;;
                 [0-9][0-9][-_]*.md|[0-9][-_]*.md) continue ;;
                 [0-9][0-9][0-9]*) note "$u: 三位以上数字开头，按 tasks/README.md 的约定当笔记处理，不检查"; continue ;;
             esac
-            fail "$u: 不认识的任务文件名 —— 任务目录里只可能是 plan.md / prd.md / journal.md / review.md，或 NN-*.md 切片（NN 是 1–2 位数字）"
+            fail "$u: 不认识的任务文件名 —— 任务目录里只可能是 plan.md / prd.md / journal.md / review.md / postmortem.md，或 NN-*.md 切片（NN 是 1–2 位数字）"
             any=1
         done
         check_task_cross "$d"
-        [ "$any" -eq 1 ] || printf '%s\n' "跳过 $d（还没有 plan.md / journal.md / NN-*.md）"
+        [ "$any" -eq 1 ] || printf '%s\n' "跳过 ${d}（还没有 plan.md / journal.md / NN-*.md）"
     done
 }
 
@@ -2376,7 +2838,7 @@ read_cache_meta() { # $1=meta file; sets META_FP / META_TREE / META_REASON
 
 scope_cache_valid() { # $1=file
     [ -f "$1" ] || return 1
-    awk -F '\t' '
+    LC_ALL=C awk -F '\t' '
         BEGIN { ok = 1 }
         NR == 1 { if ($0 != "format=1") ok = 0; next }
         NR == 2 { if ($0 != "complete=1") ok = 0; next }
@@ -2767,6 +3229,10 @@ main() {
     RUN_ITEM_PATHLIST=""
     if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
 
+    # 画像键校验 + 漂移扫描（只警告不拦截；计入 gate.conf 的 limit.profile 预算）
+    run_item profile check_profile_item || true
+    if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+
     # 架构
     if [ "$INCREMENTAL_ACTIVE" -eq 1 ]; then
         if [ "$CHG_HAS_IGNORE" -eq 1 ]; then
@@ -2861,7 +3327,7 @@ main() {
             esac
             case "$rel" in
                 tasks/_template|tasks/_template/)
-                    printf '%s\n' "跳过 $rel（模板，不是任务）"
+                    printf '%s\n' "跳过 ${rel}（模板，不是任务）"
                     continue ;;
             esac
             if [ -d "$rel" ]; then dirs+=("$rel"); else fail "找不到任务目录: $a"; fi
@@ -3021,6 +3487,14 @@ main() {
         fi
     fi
 
+    # 敏感路径升级审查（仅 --staged）
+    if [ "$staged" -ne 1 ]; then
+        record_skip sensitive "仅 --staged 检查"
+    else
+        run_item sensitive check_sensitive "$root" || true
+        if [ "$TIMED_OUT" -eq 1 ]; then finish_run 3; fi
+    fi
+
     # 任务目录逐文件检查
     if [ "${#dirs[@]}" -eq 0 ]; then
         if [ "$staged" -eq 1 ]; then
@@ -3062,7 +3536,7 @@ main() {
             cache_write_from_file "$meta_tmp" "$CACHE_DIR/meta" || cache_ok=0
         fi
         if [ "$cache_ok" -ne 1 ]; then
-            note "无法写入增量缓存（$CACHE_DIR）"
+            note "无法写入增量缓存（${CACHE_DIR}）"
         fi
     fi
 

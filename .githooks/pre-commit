@@ -37,7 +37,7 @@ esac
 
 checker="$root/scripts/check-tree.ps1"
 if [ ! -f "$checker" ]; then
-    echo "pre-commit: 找不到 $checker，跳过脚手架自检" >&2
+    echo "pre-commit: 找不到 ${checker}，跳过脚手架自检" >&2
     exit 0
 fi
 

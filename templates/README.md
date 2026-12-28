@@ -41,14 +41,30 @@ src/                  源代码
 AGENTS.md             项目规范（提交前钩子、编码规范、人必到节点）
 CONTEXT.md            领域词表
 docs/                 项目知识和规则
+docs/project-profile.md  项目画像四键（默认全 no；改画像走 T2 独立审查）
+docs/release.md       发布手册（版本 / changelog / 灰度 / 回滚 / 观察项 / 分支保护）
 docs/adr/             决策记录（为什么这么做）
 docs/agents/          角色提示词和流程细则
-tasks/                任务目录
-skills/               可复用流程
+tasks/                任务目录（含 _template/postmortem.md 事故复盘）
+skills/               可复用流程（含 security-review/SKILL.md）
 scripts/              闸门检查器（check-gates.sh + check-gates.awk）
 .githooks/            钩子（commit / merge / push 三个入口）
+.github/workflows/    CI 示例 gates.yml（闸门全量 + 受影响集）
 gate.conf             闸门单项超时与总预算（按自己的耗时表校准；同步不覆盖已有文件）
 ```
+
+## 项目画像与条件层
+
+项目默认是最轻画像：`docs/project-profile.md` 四个键（`online_service` / `existing_data` / `auth` / `public_release`）全 `no`。按项目实际改成 `yes`，对应条件层才会在闸门启用（发布影响、数据影响、非功能预算、发布记录、安全审查、依赖登记）；拿不准先写 `no` 并在 `## 豁免` 记录复查日期。
+
+- 改画像属于敏感路径：必须挂在 T2 / T3 任务下并已有独立 `review.md`，同时在 `## 变更记录` 留一行。
+- 画像漂移（检测到迁移目录 / 部署配置 / lockfile / 登录依赖但画像为 no）只警告，不拦截；误报写豁免 + 理由 + 到期复查（YYYY-MM-DD），过期重新警告。
+- 旧项目没有画像文件时只查核心层（不拦），同步模板后补上画像即可。
+- 发布前按 `docs/release.md` 填版本、changelog、灰度、回滚与观察项；每次事故按 `tasks/_template/postmortem.md` 复盘并补一条新闸门或套件。
+
+## 分支保护与 CI
+
+`.github/workflows/gates.yml` 是示例 CI：push / PR 时跑 `scripts/check-gates.sh` 全量 + `docs/commands.md` 声明的受影响集。目标仓库的 `main` 分支保护至少要求：`gates` 为 required check、必须走 PR、禁止强推与删除分支（完整设置见 `docs/release.md` 的「分支保护设置指引」）。没有 CI 配置时，收尾 `journal.md` 的 `## CI 兜底` 必须写无 CI 兜底 + 理由，否则闸门打回。
 
 ## 开发约定
 
@@ -78,6 +94,10 @@ gate.conf             闸门单项超时与总预算（按自己的耗时表校�
 - [命令说明](docs/commands.md)
 - [易错点](docs/pitfalls.md)
 - [缺陷基线](docs/defect-baseline.md)（可选；每种语言一节由项目自己填，空着则审查的 4b 不生效）
+- [项目画像](docs/project-profile.md)
+- [发布手册](docs/release.md)
+- [事故复盘模板](tasks/_template/postmortem.md)
+- [安全审查 skill](skills/security-review/SKILL.md)
 - [决策记录](docs/adr/README.md)
 - [任务分级](docs/agents/任务分级.md)
 - [架构师角色](docs/agents/架构师.md)

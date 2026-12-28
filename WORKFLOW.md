@@ -22,6 +22,26 @@
 
 ---
 
+## 流程三层：核心 / 画像 / 触发
+
+不是所有项目、所有任务都走同一张清单。流程按三层启停：
+
+| 层 | 什么时候查 | 内容 |
+|---|---|---|
+| **核心层** | 永远查 | 证据先于断言、闸门绿才提交、不丢代码和数据、journal 记实际结果。核心层不接受「不适用」。 |
+| **画像层** | 按 `docs/project-profile.md` 四键启停（默认全 no） | `online_service`（发布影响 / 非功能预算 / 发布记录）、`existing_data`（数据影响）、`auth`（安全审查）、`public_release`（发布影响 / 非功能预算 / 发布记录 / 依赖登记）。四键语义写死在该文件，**不许新增第五个键**。 |
+| **触发层** | 按本次改动启停 | 动表结构 / 迁移 → 数据迁移段必填（expand-contract + 备份与恢复演练）；动登录 / 权限 / 支付 / 密钥 → `skills/security-review/SKILL.md`（越权 / 注入 / 密钥落盘 / 日志泄密）；要发版 → `docs/release.md` + journal 发布记录；新增依赖 → journal 依赖登记（来源 + 用途）。 |
+
+- **init 默认最轻画像**（四项全 no），生成后提示按实际修改；没有画像文件的老项目只查核心层并提示补画像，不把老任务打红；`scaffold-update` 会把画像文件作为 `content` 带入，用户填了 `yes` 才启用对应条件层。
+- **条件检查跳过时显式说不适用 + 依据**（`plan.md` 的三段 / 并行评估，`journal.md` 的发布记录 / 依赖登记 / 安全审查 / CI 兜底）。不适用不是免写，理由可被审查者打回。
+- **敏感路径自动升级审查**：auth / 支付 / 登录 / 权限 / 密钥路径、CI 配置、闸门文件（`scripts/check-gates.*` / `.githooks/` / `gate.conf`）、画像文件改动强制 T2 / T3 + 非空独立 `review.md`，不看作者声明；画像改动还要在 `## 变更记录` 留一行。
+- **画像漂移只警告不拦截**：检测到迁移目录 / 部署配置 / lockfile / 登录相关依赖与画像不符时给 `[!]`；误报在画像 / plan 的 `## 豁免` 写 项 / 理由 / 到期复查（YYYY-MM-DD），过期重新警告，不许永久豁免。
+- **默认轻量**：字段是秒级输入，重检查只压 T2 / T3 与触发任务；旧 plan / journal 没有 `conditional_process:` 键的按旧格式豁免。
+- **发布 / 事故 / CI**：发版按 `docs/release.md`（版本 / changelog / 灰度 / 回滚 / 观察项 / 分支保护）；事故按 `tasks/_template/postmortem.md` 复盘且必须产出一条新闸门或新套件；无 CI 配置时 journal 必须声明「无 CI 兜底 + 理由」。
+- **条件化既有环节**：PRD（自用工具一句话需求）、research（选型 / 外部一手事实触发）、TDD（逻辑 / bug 触发，纯文案样式用截图基线 / 测量替代）、走查（无界面项目走 API 调用方路径）、ADR（长期项目按三条准入写）。
+
+---
+
 ## Phase 1: 想法澄清（网页对话）
 
 > 工具: 浏览器里的 GPT / Claude / Gemini
@@ -180,7 +200,7 @@ uv add fastapi uvicorn
 ```
 这个项目刚初始化完，技术栈是 [你说的具体技术栈]。
 
-请帮我完成六件事：
+请帮我完成七件事：
 
 1. 先阅读项目里的配置文件（package.json、tsconfig.json 等），
    了解实际用了什么工具和命令。
@@ -207,6 +227,9 @@ uv add fastapi uvicorn
 6. 在 AGENTS.md 里补「编码规范」段：有现成的 lint / formatter 配置就照着写，
    没有就按项目实际写法归纳几条（命名、目录组织、错误处理）。
    pre-review 的 Standards 轴只能引用写在这里的东西——留空它永远报不出硬违规。
+
+7. 填 `docs/project-profile.md` 画像（默认四项全 no；按实际改成 yes）和
+   `docs/commands.md` 的依赖审计命令位；要发版的项目按 `docs/release.md` 填发布手册。
 
 [粘贴 Step 1.3 的 Task Handoff]
 ```
@@ -376,6 +399,8 @@ Agent 应该输出一个计划。检查：
 - [ ] T2 / T3：头块填了 `target_delivery` / `target_verification`、`confidence`（按最弱一步定级；speculative / plausible 写「最弱假设」；validated / verified 写「置信度证据」引用行）
 - [ ] T2 / T3：`## 验收-证据映射表` 已填（验收条目 | 证据方式 | 类型：命令 / 走查 / 人工确认 / 无；「无」带理由）
 - [ ] 切片任务：文件范围每行一个路径、不许 glob、目录以 `/` 结尾；允许重叠的标了 `shared:`；并行切片的 `worktree` / `分支` 字段已由协调者填
+- [ ] 条件层：按 `docs/project-profile.md` 与本次触发填了「发布影响」「数据影响」「非功能预算」「并行评估」（不适用写理由），没有用掉的过期豁免；T2 / T3 缺「并行评估」会被闸门打回
+- [ ] 无界面项目的走查写 API 调用方路径；命中的安全审查（auth / 权限 / 支付 / 密钥）与安全审查结论已安排；新增依赖会登记来源与用途
 
 没问题就说"存盘吧"——批准的是**计划**，不是"开工"。有问题就纠正。
 
@@ -576,7 +601,7 @@ git commit -m "feat: 添加 XXX 功能"
 
 ```
 请把这次任务的执行日志保存到 tasks/<日期>-<简述>/journal.md。
-内容包括：目标、主要提交的 SHA、改了哪些文件、验证结果、验证记录、抖动登记、用户路径走查、遇到的问题、下次注意什么、涉及的 ADR 编号、下一步、雾区变化、一致性走查、结束状态（14 节：12 个固定节 + `## 验证记录` / `## 抖动登记`；新格式模板带 `walkthrough:` / `verification_record:` 以及 `delivery:` / `verification:` / `blocked_reason:` 键，闸门缺节、字段空、结论与值不一致、双轴与 status 不一致、failed 配 DONE / DONE_WITH_CONCERNS，或 T2 / T3 缺验证记录 / 抖动登记都会红；新模板从 T1 起就要 `delivery` / `verification` 双轴与「计划收尾 rev」，T2 / T3 再与 plan 目标对账、写「低于目标原因」；旧 journal 无新键按旧格式豁免）。
+内容包括：目标、主要提交的 SHA、改了哪些文件、验证结果、验证记录、抖动登记、发布记录、依赖登记、安全审查、CI 兜底、用户路径走查、遇到的问题、下次注意什么、涉及的 ADR 编号、下一步、雾区变化、一致性走查、结束状态（18 节：12 个固定节 + `## 验证记录` / `## 抖动登记` / `## 发布记录` / `## 依赖登记` / `## 安全审查` / `## CI 兜底`；新格式模板带 `walkthrough:` / `verification_record:` 以及 `delivery:` / `verification:` / `blocked_reason:` 键，闸门缺节、字段空、结论与值不一致、双轴与 status 不一致、failed 配 DONE / DONE_WITH_CONCERNS，或 T2 / T3 缺验证记录 / 抖动登记都会红；新模板从 T1 起就要 `delivery` / `verification` 双轴与「计划收尾 rev」，T2 / T3 再与 plan 目标对账、写「低于目标原因」；旧 journal 无新键按旧格式豁免）。
 
 主要提交的 SHA、结束状态、被打回次数、走查结果、双轴状态写进 `journal.md` 顶部的 gate 头块（`status:` / `commit:` / `rejections:` / `walkthrough:` / `delivery:` / `verification:` / `blocked_reason:` / `verification_record:`）——那是闸门唯一读的地方，`## 主要提交` / `## 结束状态` 两节留给人读。`rejections:` 仍只数 `review.md`「逐条处理」条目，走查打回单独记在走查段的「走查打回次数」。不要删新键——删了会被当旧格式豁免。
 收尾还要：`## 下一步` 每条写 `分级: 必须/建议` 与 `去向:`（DONE 时「必须」项去向须是已建真实后续任务目录，不能是 `_template` / `_archive`）；`## 结束状态` 记「计划收尾 rev」（与 plan `rev` 对账，不分档位）、低于 plan 目标时写「低于目标原因」（T2 / T3）、并行切片在「worktree 清理」写清理结果；`BLOCKED` / `NEEDS_CONTEXT` 时头块填 `blocked_reason:` 并在正文写固定行 `恢复条件: ...`。
@@ -617,7 +642,7 @@ rm -rf -- "${TMPDIR:-/tmp}/<项目名>/<任务目录名>/work"
    并行切片（仅 T2 / T3）：协调者按切片建独立 worktree + 分支（`../<项目名>-worktrees/<切片名>`），确定合并顺序；逐个合并跑相关闸门，全部合并后跑全量闸门；完结或 cancelled 切片删 worktree + 分支，journal 记清理结果
 5. 用户路径走查（T0 豁免）：T1 实现者自走 / T2 审查者走（起不了界面核对执行者证据并写明来源）/ T3 或面向用户交付派独立验证者（全新上下文，只给入口 + 使用说明 + 验收标准 + 测试账号）；走不通打回，修完重走，未通过不许 DONE；面向用户的 T2 / T3 切片按最早端到端检查点做早期冒烟、收尾补分支
 6. 审 diff —— T1 自审；**T2 / T3 派独立子 agent 审，产出 `review.md`** → 你读裁决单（含范围对账、映射表、双轴与置信度核对）
-7. commit → 记录经验（pitfalls / ADR）→ 写 journal.md（14 节，含用户路径走查、验证记录、抖动登记；头块带 `walkthrough:` / `verification_record:` / `delivery:` / `verification:` / `blocked_reason:`；下一步写分级与去向；结束状态记计划收尾 rev 与 worktree 清理）
+7. commit → 记录经验（pitfalls / ADR）→ 写 journal.md（18 节，含用户路径走查、验证记录、抖动登记、发布记录、依赖登记、安全审查、CI 兜底；头块带 `walkthrough:` / `verification_record:` / `conditional_process:` / `delivery:` / `verification:` / `blocked_reason:`；下一步写分级与去向；结束状态记计划收尾 rev 与 worktree 清理）
 8. 到了走查触发条件就做一次（T3 任务结束 / 每 10 个任务 / 你说「查一下」）：
    按 skills/self-audit/SKILL.md 逐条实跑活文档，产出不一致清单 → 结论写回 journal.md
    同一窗口再按 skills/repo-audit/SKILL.md 做一次全仓代码质量审计——两轮分开跑，报告默认只留在对话里
@@ -714,6 +739,7 @@ tasks/2026-08-04-add-login/
 | 双轴不合并 | 3.8 | Standards 与 Spec 分别出结论，不跨轴排序 | **T2 / T3 由独立子 agent 出**，产出 `review.md`；T1 自己审 |
 | 审查者换人 | 3.8，T2 / T3 | 审查者是没参与实现的独立子 agent；派不出来就停在这一步阻塞，不许自审顶替。改动影响渲染时还要在裁决单里留截图或测量值 | 机器验不了（闸门只验 `review.md` 非空，验不了作者） |
 | 用户路径走查 | 3.7 / 3.8 | T0 豁免 / T1 实现者自走 / T2 审查者走（或降级核对执行者证据并写明来源）/ T3 或面向用户交付派独立验证者；从真实入口走主路径，走不通打回，测试全绿不能抵消；证据脱敏后进 `evidence/walkthrough/`；面向用户的 T2 / T3 切片按最早端到端检查点早期冒烟、收尾补分支 | 审查者 / 验证者；`check-gates.sh` 只验 journal 走查形式（新格式 `walkthrough:` 与第 12 节；旧格式无键豁免；`failed` 不许 `DONE` / `DONE_WITH_CONCERNS`；结论与值一致；`done` ⇒ verification=end_to_end） |
+| 条件层（画像 / 触发） | 3.3 计划 / 3.11 收尾 / 提交时 | 画像 `docs/project-profile.md` 四键；T2 / T3 plan 缺发布影响 / 数据影响 / 非功能预算 / 并行评估或串行无理由打回；journal 发布记录（已发布必须有冒烟结果）、依赖登记（lockfile 变化对应）、安全审查（auth 触发）、CI 兜底（无 CI 须声明）打回；敏感路径（auth / 支付 / CI / 闸门 / 画像）强制 T2 / T3 + 独立审查；画像漂移只警告并支持带到期复查的豁免 | `check-gates.sh`（`profile` / `sensitive` / 条件段）；语义权限改动、豁免理由、依赖完整性靠审查者 |
 | 双轴 / 映射表 / 置信度 / rev | 3.4 批准 / 3.11 收尾 | T1 起：plan 写 `rev` + 修订记录；journal 写 `delivery` / `verification` 双轴与「计划收尾 rev」并与 plan `rev` 对账。T2 / T3 再加 `target_delivery` / `target_verification`、`confidence`（最弱假设 / 证据引用）、验收-证据映射表（类型：命令 / 走查 / 人工确认 / 无；「无」带理由）；journal 与目标对账，低于目标只能 `DONE_WITH_CONCERNS` | `check-gates.sh` 验字段非空、值域、映射表、rev>1 修订记录、跨文件 rev / 目标对账与「无」行约束；旧格式无新键豁免；置信度判断质量靠审查者 |
 | 下一步分级 / 阻塞 / 取消 | 3.11 收尾 | 「下一步」每条写 `分级: 必须/建议` 与 `去向:`；DONE 时「必须」去向为已建后续任务目录；BLOCKED / NEEDS_CONTEXT 填 `blocked_reason` 与正文 `恢复条件: ...`；切片 cancelled 写取消原因、下游不许 completed、journal delivered 须说明范围变化 | `check-gates.sh` 验格式、去向目录存在、阻塞字段、取消依赖与范围说明；旧格式无新键豁免 |
 | 切片范围重叠 / 并行 worktree | 切片拆分 / 3.5b | 文件范围每行一个路径、不许 glob、目录以 / 结尾；`shared:` 例外；非 shared 重叠拦下；T2 / T3 并行切片各自独立 worktree + 分支（仓库外同级目录），协调者定合并顺序并负责清理 | `check-gates.sh` 静态解析切片范围拦重叠（及两个 in_progress 动态兜底）；worktree 清理靠流程与 journal 记录（机器验不了实际隔离） |

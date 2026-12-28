@@ -76,7 +76,7 @@ stamp="$(cat "$TMP/base-project/.scaffold-version" 2>/dev/null || true)"
 has "baseline_source=generated" "$stamp" "init 记下了基线来源"
 has "commit=$(git -C "$SCAF" rev-parse HEAD)" "$stamp" "init 记下了生成时的提交"
 
-# 让「新版模板」真的和旧版不同：改一个文件、加一个文件（只动 $SCAF，不动真实 templates/）
+# 让「新版模板」真的和旧版不同：改一个文件、加一个文件（只动 ${SCAF}，不动真实 templates/）
 printf '\n## fixture 新增的一节\n' >> "$SCAF/templates/docs/commands.md"
 printf '# 新文档\n' > "$SCAF/templates/docs/new-thing.md"
 git -C "$SCAF" add -A >/dev/null 2>&1
@@ -109,13 +109,13 @@ P="$TMP/p2"; cp -r "$TMP/withver" "$P"
 printf '\n本地改的一行\n' >> "$P/docs/commands.md"
 commit_all "$P" local-edit
 out="$("$B" "$UP" "$P" --write 2>&1)"; rc=$?
-[ "$rc" -eq 1 ] && ok "冲突退出码 1" || no "冲突退出码 1（实际 $rc）"
+[ "$rc" -eq 1 ] && ok "冲突退出码 1" || no "冲突退出码 1（实际 ${rc}）"
 has "冲突   docs/commands.md" "$out" "报出冲突"
 kd="$(printf '%s\n' "$out" | sed -n 's/^现场目录: //p' | head -n 1)"
 if [ -n "$kd" ] && [ -f "$kd/docs/commands.md.base" ] && [ -f "$kd/docs/commands.md.ours" ] && [ -f "$kd/docs/commands.md.theirs" ]; then
     ok "三方快照都在"
 else
-    no "三方快照都在（kd=$kd）"
+    no "三方快照都在（kd=${kd}）"
 fi
 if [ -n "$kd" ] && grep -q '本地改的一行' "$kd/docs/commands.md.ours"; then ok "ours 是冲突前的内容"; else no "ours 是冲突前的内容"; fi
 if [ -n "$kd" ] && [ -d "$P/.git/scaffold-work" ]; then ok "现场放在 .git 里（不进 git status）"; else no "现场放在 .git 里"; fi
@@ -132,12 +132,12 @@ printf 'local\n' >> "$P/README.md"
 ver_before="$(cat "$P/.scaffold-version")"
 tree_before="$(tree_sig "$P")"
 out="$("$B" "$UP" "$P" --write 2>&1)"; rc=$?
-[ "$rc" -eq 2 ] && ok "脏树拒写，退出码 2" || no "脏树拒写，退出码 2（实际 $rc）"
+[ "$rc" -eq 2 ] && ok "脏树拒写，退出码 2" || no "脏树拒写，退出码 2（实际 ${rc}）"
 has "拒绝写盘" "$out" "说明了原因"
 [ "$(cat "$P/.scaffold-version")" = "$ver_before" ] && ok "脏树时版本文件没被改写" || no "脏树时版本文件没被改写"
 [ "$(tree_sig "$P")" = "$tree_before" ] && ok "脏树时工作区没被动过" || no "脏树时工作区没被动过"
 out="$("$B" "$UP" "$P" --write --force 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then ok "--force 放行"; else no "--force 放行（实际 $rc）"; fi
+if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then ok "--force 放行"; else no "--force 放行（实际 ${rc}）"; fi
 
 # ---------------------------------------------------------------- 4. 裁决 keep-local
 
@@ -146,7 +146,7 @@ P="$TMP/p4"; cp -r "$TMP/withver" "$P"
 printf '\n本项目特有的段落\n' >> "$P/docs/commands.md"
 commit_all "$P" local-edit
 "$B" "$UP" "$P" --write --keep-local docs/commands.md >/dev/null 2>&1; rc=$?
-[ "$rc" -eq 0 ] && ok "带裁决时不冲突" || no "带裁决时不冲突（实际 $rc）"
+[ "$rc" -eq 0 ] && ok "带裁决时不冲突" || no "带裁决时不冲突（实际 ${rc}）"
 grep -q '^decision keep-local docs/commands.md ' "$P/.scaffold-version" && ok "裁决写进了 .scaffold-version" || no "裁决写进了 .scaffold-version"
 grep -q '本项目特有的段落' "$P/docs/commands.md" && ok "本地内容保留" || no "本地内容保留"
 commit_all "$P" after-update
@@ -219,11 +219,11 @@ while IFS= read -r f; do
 done < <( cd "$SCAF/templates" && find . -type f | sed 's|^\./||' )
 commit_all "$P" messy
 out="$("$B" "$UP" "$P" 2>&1)"; rc=$?
-[ "$rc" -eq 2 ] && ok "低一致率拒绝合并（退出码 2）" || no "低一致率拒绝合并（实际 $rc）"
+[ "$rc" -eq 2 ] && ok "低一致率拒绝合并（退出码 2）" || no "低一致率拒绝合并（实际 ${rc}）"
 has "不敢拿它当 base" "$out" "说明了为什么拒绝"
 has "--adopt-baseline" "$out" "给出 --adopt-baseline 这条出路"
 out="$("$B" "$UP" "$P" --accept-guess 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then ok "--accept-guess 放行"; else no "--accept-guess 放行（实际 $rc）"; fi
+if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then ok "--accept-guess 放行"; else no "--accept-guess 放行（实际 ${rc}）"; fi
 has "按 --accept-guess" "$out" "放行时仍然提醒"
 
 # ---------------------------------------------------------------- 9. --adopt-baseline
@@ -235,10 +235,10 @@ rm -f "$P/.scaffold-version"
 commit_all "$P" no-stamp
 before="$(tree_sig "$P")"
 out="$("$B" "$UP" "$P" --adopt-baseline "$BASE_SHA" 2>&1)"; rc=$?
-[ "$rc" -eq 0 ] && ok "adopt 退出码 0" || no "adopt 退出码 0（实际 $rc）"
+[ "$rc" -eq 0 ] && ok "adopt 退出码 0" || no "adopt 退出码 0（实际 ${rc}）"
 # 「不动项目文件」= 除了新写的 .scaffold-version，git 看不到别的变化
 changed="$( cd "$P" && git -c core.quotepath=false status --porcelain --untracked-files=all 2>/dev/null )"
-if [ "$changed" = "?? .scaffold-version" ]; then ok "adopt 只写了基线文件"; else no "adopt 只写了基线文件（实际: $changed）"; fi
+if [ "$changed" = "?? .scaffold-version" ]; then ok "adopt 只写了基线文件"; else no "adopt 只写了基线文件（实际: ${changed}）"; fi
 grep -q "^commit=$BASE_SHA\$" "$P/.scaffold-version" && ok "记下了指定提交" || no "记下了指定提交"
 grep -q '^baseline_source=adopted$' "$P/.scaffold-version" && ok "来源标成 adopted" || no "来源标成 adopted"
 
@@ -251,7 +251,7 @@ commit_all "$P" init
 commit_all "$P" updated
 before="$(tree_sig "$P")"
 out="$("$B" "$UP" "$P" --refresh-gate-count 2>&1)"; rc=$?
-[ "$rc" -eq 0 ] && ok "refresh 退出码 0" || no "refresh 退出码 0（实际 $rc）"
+[ "$rc" -eq 0 ] && ok "refresh 退出码 0" || no "refresh 退出码 0（实际 ${rc}）"
 has "已更新 .scaffold-version" "$out" "说明了只更新计数"
 grep -q '^gate_violations=' "$P/.scaffold-version" && ok "计数还在" || no "计数还在"
 not "汇总:" "$out" "没有走合并流程"
@@ -267,7 +267,7 @@ miss=""
 for h in $hooks; do
     grep -qx "mechanism \.githooks/$h" "$REPO_ROOT/templates/.scaffold-kinds" || miss="$miss $h"
 done
-if [ -z "$miss" ]; then ok "每个钩子都在 mechanism 清单里（$hooks）"
+if [ -z "$miss" ]; then ok "每个钩子都在 mechanism 清单里（${hooks}）"
 else no "钩子没标 mechanism:$miss"; fi
 # 新增机制文件（验证者 / 走查 skill）也必须登记，否则本地一改覆盖不回来
 for k in "docs/agents/验证者.md" "skills/user-walkthrough/SKILL.md"; do
@@ -330,7 +330,7 @@ kd="$(printf '%s\n' "$out" | sed -n 's/^现场目录: //p' | head -n 1)"
 if [ -n "$kd" ] && grep -q '本地给执行者加的一条' "$kd/docs/agents/执行者.md.ours" 2>/dev/null; then
     ok "本地改动备份进了现场"
 else
-    no "本地改动备份进了现场（kd=$kd）"
+    no "本地改动备份进了现场（kd=${kd}）"
 fi
 grep -q '模板给执行者加的一条' "$P/docs/agents/执行者.md" && ok "文件已经是模板版" || no "文件已经是模板版"
 
@@ -342,7 +342,7 @@ commit_all "$P" init
 out="$("$B" "$UP" "$P" --write --json "$TMP/out.json" 2>&1)"; rc=$?
 has "这次写到的文件" "$out" "默认打印动作清单"
 mf="$(printf '%s\n' "$out" | sed -n 's/^现场目录: //p' | head -n 1)"
-if [ -n "$mf" ] && [ -f "$mf/MANIFEST" ]; then ok "MANIFEST 落了"; else no "MANIFEST 落了（mf=$mf）"; fi
+if [ -n "$mf" ] && [ -f "$mf/MANIFEST" ]; then ok "MANIFEST 落了"; else no "MANIFEST 落了（mf=${mf}）"; fi
 if [ -f "$TMP/out.json" ] && grep -q '"baseline_source"' "$TMP/out.json"; then ok "JSON 有 baseline_source"; else no "JSON 有 baseline_source"; fi
 if [ -f "$TMP/out.json" ] && grep -q '"files"' "$TMP/out.json"; then ok "JSON 有 files 数组"; else no "JSON 有 files 数组"; fi
 P="$TMP/p12b"; cp -r "$TMP/withver" "$P"
@@ -386,7 +386,7 @@ else
             commit_all "$P" init
             has "baseline_source=copy" "$(cat "$P/.scaffold-version" 2>/dev/null || true)" "没有 git 历史的旧脚手架 → 记成 copy"
             out="$("$B" "$UPDATE" "$P" --write 2>&1)"; rc=$?
-            [ "$rc" -eq 0 ] && ok "从旧版升到当前模板（退出码 0）" || { no "从旧版升到当前模板（退出码 $rc）"; }
+            [ "$rc" -eq 0 ] && ok "从旧版升到当前模板（退出码 0）" || { no "从旧版升到当前模板（退出码 ${rc}）"; }
             cur="$TMP/p15-preview.md"
             sed 's/{{PROJECT_NAME}}/old-demo/g' "$REPO_ROOT/templates/skills/pre-review/SKILL.md" > "$cur"
             if cmp -s "$cur" "$P/skills/pre-review/SKILL.md"; then
@@ -501,7 +501,7 @@ MD
     UPW="$OLDS/scripts/scaffold-update.sh"
 
     out="$("$B" "$UPW" "$P" --write 2>&1)"; rc=$?
-    [ "$rc" -eq 0 ] && ok "旧项目同步成功（退出码 0）" || { no "旧项目同步成功（退出码 $rc）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; }
+    [ "$rc" -eq 0 ] && ok "旧项目同步成功（退出码 0）" || { no "旧项目同步成功（退出码 ${rc}）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; }
     has "新增   docs/agents/验证者.md" "$out" "同步新增验证者角色文件"
     has "新增   skills/user-walkthrough/SKILL.md" "$out" "同步新增走查 skill"
     sed 's/{{PROJECT_NAME}}/walkproj/g' "$REPO_ROOT/templates/docs/agents/验证者.md" > "$TMP/expect-verifier.md"
@@ -516,13 +516,13 @@ MD
     fi
 
     out="$("$B" "$UPW" "$P" --refresh-gate-count 2>&1)"; rc=$?
-    [ "$rc" -eq 0 ] && ok "同步后 target 闸门重查退出码 0" || { no "同步后 target 闸门重查退出码 0（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; }
+    [ "$rc" -eq 0 ] && ok "同步后 target 闸门重查退出码 0" || { no "同步后 target 闸门重查退出码 0（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; }
     out="$( cd "$P" && "$B" scripts/check-gates.sh 2>&1 )"; rc=$?
-    if [ "$rc" -eq 0 ]; then ok "同步后全量闸门零违规"; else no "同步后全量闸门零违规（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; fi
+    if [ "$rc" -eq 0 ]; then ok "同步后全量闸门零违规"; else no "同步后全量闸门零违规（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; fi
     not "用户路径走查" "$out" "历史旧格式 journal 不报缺走查节"
     ( cd "$P" && git add -A ) >/dev/null 2>&1
     out="$( cd "$P" && "$B" scripts/check-gates.sh --staged 2>&1 )"; rc=$?
-    [ "$rc" -eq 0 ] && ok "同步后 --staged 零违规" || { no "同步后 --staged 零违规（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; }
+    [ "$rc" -eq 0 ] && ok "同步后 --staged 零违规" || { no "同步后 --staged 零违规（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,25p' | sed 's/^/    | /'; }
 else
     no "用旧模板生成项目（init.sh 失败）"
 fi
@@ -558,7 +558,7 @@ if ( cd "$TMP/gen-old-gateconf" && "$B" "$OLDSG/init.sh" gateproj >/dev/null 2>&
     cp "$P/gate.conf" "$TMP/gateconf-custom.before"
     commit_all "$P" custom-conf
     out="$("$B" "$UPG" "$P" --write 2>&1)"; rc=$?
-    [ "$rc" -eq 0 ] && ok "已有自定义 gate.conf 时同步成功" || { no "已有自定义 gate.conf 时同步成功（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,20p' | sed 's/^/    | /'; }
+    [ "$rc" -eq 0 ] && ok "已有自定义 gate.conf 时同步成功" || { no "已有自定义 gate.conf 时同步成功（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,20p' | sed 's/^/    | /'; }
     has "跳过   gate.conf（项目已有同名文件，不是模板来的）" "$out" "预览把已有 gate.conf 标为跳过"
     if cmp -s "$P/gate.conf" "$TMP/gateconf-custom.before"; then ok "已有自定义 gate.conf 未被覆盖"; else no "已有自定义 gate.conf 被覆盖"; fi
 
@@ -566,7 +566,7 @@ if ( cd "$TMP/gen-old-gateconf" && "$B" "$OLDSG/init.sh" gateproj >/dev/null 2>&
     P="$TMP/p16-gateconf-new"; cp -r "$TMP/gen-old-gateconf/gateproj" "$P"
     commit_all "$P" init
     out="$("$B" "$UPG" "$P" --write 2>&1)"; rc=$?
-    [ "$rc" -eq 0 ] && ok "项目没有 gate.conf 时同步成功" || { no "项目没有 gate.conf 时同步成功（实际 $rc）"; printf '%s\n' "$out" | sed -n '1,20p' | sed 's/^/    | /'; }
+    [ "$rc" -eq 0 ] && ok "项目没有 gate.conf 时同步成功" || { no "项目没有 gate.conf 时同步成功（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,20p' | sed 's/^/    | /'; }
     has "新增   gate.conf" "$out" "同步新增默认 gate.conf"
     if [ -f "$P/gate.conf" ] && cmp -s "$P/gate.conf" "$REPO_ROOT/templates/gate.conf"; then
         ok "新增的 gate.conf 等于当前模板"
@@ -606,7 +606,7 @@ if [ "$(PATH="$fakebin:$PATH" command -v git)" != "$fakebin/git" ]; then
 fi
 before="$(sha1sum < "$P/docs/commands.md")"
 out="$(REAL_GIT="$REAL_GIT" PATH="$fakebin:$PATH" "$B" "$UP" "$P" --write 2>&1)"; rc=$?
-[ "$rc" -eq 2 ] && ok "合并失败退出码 2" || no "合并失败退出码 2（实际 $rc）"
+[ "$rc" -eq 2 ] && ok "合并失败退出码 2" || no "合并失败退出码 2（实际 ${rc}）"
 [ "$(sha1sum < "$P/docs/commands.md")" = "$before" ] && ok "合并失败时项目文件原样未动" || no "合并失败时项目文件原样未动"
 has "失败   docs/commands.md" "$out" "报成失败"
 not "冲突   docs/commands.md" "$out" "没有把错误冒充成冲突"

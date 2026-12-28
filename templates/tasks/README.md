@@ -29,7 +29,7 @@ tasks/<日期>-<简述>/
 
 ## 模板目录
 
-`tasks/_template/` 里有五个空白模板。新建任务时从这里复制：
+`tasks/_template/` 里有六个空白模板。新建任务时从这里复制（事故复盘只在出事故时用 `postmortem.md`）：
 
 ```bash
 cp tasks/_template/prd.md tasks/2026-08-04-add-login/prd.md
@@ -39,6 +39,8 @@ cp tasks/_template/journal.md tasks/2026-08-04-add-login/journal.md
 cp tasks/_template/review.md tasks/2026-08-04-add-login/review.md
 # 只有需要拆成多个切片时才用（见下）
 cp tasks/_template/slice.md tasks/2026-08-04-add-login/01-schema.md
+# 事故复盘：时间线 / 影响 / 根因 / 为什么闸门没逮住 / 补什么新检查（必须产出新闸门或套件）
+cp tasks/_template/postmortem.md tasks/2026-08-04-add-login/postmortem.md
 ```
 
 ## 机器字段：gate 头块
@@ -54,11 +56,38 @@ type: bug-repro
 
 | 文件 | 认的键 | 值域 |
 |---|---|---|
-| `plan.md` | `tier`、`type`、`target_delivery`、`target_verification`、`confidence`、`rev`、`verification_budget` | `tier` ∈ T0–T3；`type` ∈ `feat` / `refactor` / `bug-repro` / `bug-norepro`；`target_delivery` ∈ `undelivered` / `partial` / `delivered`；`target_verification` ∈ `unchecked` / `isolated` / `end_to_end`（T2 / T3 批准时必填）；`confidence` ∈ `speculative` / `plausible` / `validated` / `verified`（T2 / T3 批准时必填）；`rev` = 正整数（初始 1）；`verification_budget` = `yes`（验证预算/选档理由的新格式标记；旧 plan 没有这个键时按旧格式豁免） |
+| `plan.md` | `tier`、`type`、`target_delivery`、`target_verification`、`confidence`、`rev`、`verification_budget`、`conditional_process` | `tier` ∈ T0–T3；`type` ∈ `feat` / `refactor` / `bug-repro` / `bug-norepro`；`target_delivery` ∈ `undelivered` / `partial` / `delivered`；`target_verification` ∈ `unchecked` / `isolated` / `end_to_end`（T2 / T3 批准时必填）；`confidence` ∈ `speculative` / `plausible` / `validated` / `verified`（T2 / T3 批准时必填）；`rev` = 正整数（初始 1）；`verification_budget` = `yes`（验证预算/选档理由的新格式标记；旧 plan 没有这个键时按旧格式豁免）；`conditional_process` = `yes`（条件层新格式标记；旧 plan 无此键豁免） |
+| `docs/project-profile.md` | `online_service`、`existing_data`、`auth`、`public_release` | 四个键全部声明，值只认 `yes` / `no`；不许新增第五键；`## 变更记录` 须有内容（改画像留痕） |
 | `prd.md` | `tier` | 同上（可选：档位在 Step 3.3 才定） |
 | `NN-*.md`（切片） | `type`、`tier`、`status`、`commit`、`delivery`、`verification` | `type` ∈ `slice` / `decision`；`status` ∈ `pending` / `in_progress` / `completed` / `cancelled`；`commit` = 一个 SHA；`delivery` ∈ `undelivered` / `partial` / `delivered`（completed 必须 delivered）；`verification` ∈ `unchecked` / `isolated` / `end_to_end`（completed 必须填） |
-| `journal.md` | `status`、`commit`、`rejections`、`walkthrough`、`delivery`、`verification`、`blocked_reason`、`verification_record` | `status` ∈ `DONE` / `DONE_WITH_CONCERNS` / `BLOCKED` / `NEEDS_CONTEXT`；`commit` = 一个 SHA；`rejections` = 十进制整数（仍只数 `review.md`「逐条处理」条目）；`walkthrough` ∈ `done` / `na` / `failed`（空 = 未填）；`delivery` ∈ `undelivered` / `partial` / `delivered`；`verification` ∈ `unchecked` / `isolated` / `end_to_end`；`blocked_reason` ∈ `waiting_on` / `needs_user` / `cannot_complete`（仅 BLOCKED / NEEDS_CONTEXT 必填，正文写固定行 `恢复条件: ...`）；`verification_record` = `yes`（验证记录/抖动登记的新格式标记；旧 journal 没有这个键时按旧格式豁免） |
+| `journal.md` | `status`、`commit`、`rejections`、`walkthrough`、`delivery`、`verification`、`blocked_reason`、`verification_record`、`conditional_process` | `status` ∈ `DONE` / `DONE_WITH_CONCERNS` / `BLOCKED` / `NEEDS_CONTEXT`；`commit` = 一个 SHA；`rejections` = 十进制整数（仍只数 `review.md`「逐条处理」条目）；`walkthrough` ∈ `done` / `na` / `failed`（空 = 未填）；`delivery` ∈ `undelivered` / `partial` / `delivered`；`verification` ∈ `unchecked` / `isolated` / `end_to_end`；`blocked_reason` ∈ `waiting_on` / `needs_user` / `cannot_complete`（仅 BLOCKED / NEEDS_CONTEXT 必填，正文写固定行 `恢复条件: ...`）；`verification_record` = `yes`（验证记录/抖动登记的新格式标记；旧 journal 没有这个键时按旧格式豁免）；`conditional_process` = `yes`（条件层新格式标记：发布记录 / 依赖登记 / 安全审查 / CI 兜底四节；旧 journal 无此键豁免） |
 | `review.md` | `scope_reconciled` | `yes`（范围对账新格式标记；旧 review 没有这个键时按旧格式豁免；有键时必须填 `yes` 且「## 范围对账」非空） |
+
+### 条件层（画像 + 触发）
+
+`plan.md` 头块有 `conditional_process: yes` 时：
+
+| 节 / 字段 | 何时必填或写「不适用 + 理由」 | 闸门查什么 |
+|---|---|---|
+| `## 发布影响`：是否发版 / 影响谁 / 回滚路径与时长 / 发布不适用理由 | T2 / T3、`online_service` 或 `public_release` 为 yes、命中发布触发 | 是 → 影响谁 + 回滚路径与时长必填；否 / 不适用 → 发布不适用理由必填；画像 yes 不能写不适用 |
+| `## 数据影响`：迁移方式 / 备份与恢复演练 / 数据不适用理由 | T2 / T3、`existing_data` 为 yes、命中迁移 / 表结构触发 | 必填两字段；触发命中时迁移方式须含 expand-contract；误报在 plan `## 豁免` 写项 / 理由 / 到期复查 |
+| `## 非功能预算`：性能 / 无障碍 / 兼容 / 非功能不适用理由 | T2 / T3、`online_service` / `public_release` 为 yes、命中 UI / 性能触发 | 必须实测数字或「不适用（理由）」；不许形容词；整节不适用写非功能不适用理由 |
+| `## 并行评估`：可并行切片 / 串行切片 / 串行理由 | **T2 / T3 必填**（默认先评估并行） | 串行切片非「无」时必须写具体理由（文件重叠 / 依赖 / 共享状态等） |
+| `## 豁免`：项 / 理由 / 到期复查 YYYY-MM-DD | 触发误报时使用 | 到期日期过期视为无效并报违规；不许永久豁免 |
+
+`journal.md` 头块有 `conditional_process: yes` 时，必须带四节（旧 journal 无此键豁免）：
+
+| 节 | 闸门查什么 |
+|---|---|
+| `## 发布记录`：是否发布 / 发布版本 / 发布时间 / 冒烟结果 / 观察窗口 / 发布不适用理由 | 收尾时是否发布须明确；标已发布必须有版本 / 时间 / 冒烟结果（失败或未跑打回）/ 观察窗口；否 / 不适用须理由；画像 online/public_release yes 不能写不适用 |
+| `## 依赖登记`：`依赖 | 来源 | 用途` | 本次提交改 lockfile 时核对新增依赖有对应有效行（来源 + 用途）；无新增写「无」 |
+| `## 安全审查`：是否触发 / 审查依据 / 安全审查结论 / 安全不适用理由 | 命中 auth 敏感路径时是否触发必须为是、结论必须为通过；画像 `auth: yes` 时必须明确是否触发（否写理由） |
+| `## CI 兜底`：CI 配置 / 无 CI 兜底 / CI 理由 | 仓库没有 CI 配置且任务收尾时，必须写无 CI 兜底 + CI 理由 |
+
+- **敏感路径自动升级审查**：`scripts/check-gates.sh --staged` 的 `sensitive` 项检查 auth / 支付 / 登录 / 权限 / 密钥路径、CI 配置、闸门文件（`scripts/check-gates.*` / `.githooks/` / `gate.conf`）与画像文件的改动必须属于一个 T2 / T3 任务、在「相关文件」列出且有非空 `review.md`；首次提交（尚无 HEAD）豁免。画像修改另须在 `## 变更记录` 加一行（diff 新增含 `|` 的行）。
+- **画像漂移警告**：`profile` 项在检测到迁移目录 / 部署配置 / lockfile / 登录相关依赖而对应画像为 `no` 时只输出 `[!]` 警告（不拦截）；在 `docs/project-profile.md` 的 `## 豁免` 写 `项`（migration / deploy / lockfile / auth_deps）/ `理由` / `到期复查` 可抑制到到期；过期后重新警告。
+- **旧项目兼容**：没有 `docs/project-profile.md` 时 `profile` 项只提示补画像、不拦截；旧 plan / journal 没有 `conditional_process:` 键时条件段检查整体豁免。
+- **`postmortem.md`**（任务目录下可出现）：五节「时间线 / 影响 / 根因 / 为什么闸门没逮住 / 补什么新检查」必须有实质内容，且「补什么新检查」不能写「无」——每次事故必须产出一条新闸门或套件。
 
 正文里的验证治理段（闸门检查）：`plan.md` 的「## 验证预算」（头块有 `verification_budget:` 键的新格式 plan：T2 / T3 必填预估全量时长 / 并行方式 / 时间上限，T3 还须「T3 选档理由」；T0 / T1 可写「不适用」；旧 plan 没有这个键时按旧格式豁免）；`journal.md` 的「## 验证记录」（本轮验证成本：全量次数 / 各次耗时）与「## 抖动登记」（套件 / 失败形态 / 单跑复现结果 / 处置；抖动不许改阈值放水，登记且单跑通过才可放行）——T2 / T3 且头块有 `verification_record:` 键（值 `yes`）的新格式 journal 必填，存量 journal 没有这个键时按旧格式豁免。
 
