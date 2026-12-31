@@ -23,7 +23,7 @@ tasks/<日期>-<简述>/
                   走查证据 / 验证者报告建议放 evidence/walkthrough/）
 ```
 
-一次性脚本、演练副本、批量应用器**不放在这里**：一律放系统临时目录（`${TMPDIR:-/tmp}`）下的本任务目录 `${TMPDIR:-/tmp}/<项目名>/<任务目录名>/work/`（与 `tasks/` 下同名，见 `AGENTS.md`；项目可在 `AGENTS.md` 的「## 项目约定」里覆盖位置）。收尾（journal 写完后）删 `work/`；阻塞时保留，路径写进 journal 的「## 遇到的问题」。项目里没有「收尾要删」的一次性脚本——删没删干净机器验不了，放外面就不用验。
+一次性脚本、演练副本、批量应用器**不放在这里**：放 `${TMPDIR:-/tmp}/<项目名>/<任务目录名>/work/`，收尾删 `work/`、阻塞时保留；规则与覆盖见 `AGENTS.md` 的「Working Rules」与「项目约定」。
 
 **证据不是一次性产物**：截图、测量输出、用户路径走查报告放 `tasks/<日期>-<简述>/evidence/`（走查证据放 `evidence/walkthrough/`），**随任务目录提交**——它要跟 `review.md` 一起被下一个人、下一台机器读到，放系统临时目录必然打不开。优先写测量值和取数命令（文本、体积小），截图只留关键帧；引用时写**仓内相对路径**，不写绝对路径。走查证据要脱敏（token / 密码 / 个人数据不进仓库）。
 
@@ -89,23 +89,24 @@ type: bug-repro
 - **旧项目兼容**：没有 `docs/project-profile.md` 时 `profile` 项只提示补画像、不拦截；旧 plan / journal 没有 `conditional_process:` 键时条件段检查整体豁免。
 - **`postmortem.md`**（任务目录下可出现）：五节「时间线 / 影响 / 根因 / 为什么闸门没逮住 / 补什么新检查」必须有实质内容，且「补什么新检查」不能写「无」——每次事故必须产出一条新闸门或套件。
 
-正文里的验证治理段（闸门检查）：`plan.md` 的「## 验证预算」（头块有 `verification_budget:` 键的新格式 plan：T2 / T3 必填预估全量时长 / 并行方式 / 时间上限，T3 还须「T3 选档理由」；T0 / T1 可写「不适用」；旧 plan 没有这个键时按旧格式豁免）；`journal.md` 的「## 验证记录」（本轮验证成本：全量次数 / 各次耗时）与「## 抖动登记」（套件 / 失败形态 / 单跑复现结果 / 处置；抖动不许改阈值放水，登记且单跑通过才可放行）——T2 / T3 且头块有 `verification_record:` 键（值 `yes`）的新格式 journal 必填，存量 journal 没有这个键时按旧格式豁免。
+正文里的验证治理段（闸门检查）：`plan.md` 的「## 验证预算」与 `journal.md` 的「## 验证记录」「## 抖动登记」的字段、必填档位与旧格式豁免见上面「机器字段：gate 头块」与下面「规矩」；节内容见下面「收尾：journal.md 要给出**去向**」。
 
 规矩：
 
+- **不要删新模板的键伪装旧格式**：`walkthrough:` / `verification_budget:` / `verification_record:` / `delivery:` / `verification:` / `blocked_reason:` 等新键与切片 gate 字段是格式标记；旧文件缺键按旧格式豁免，有键留空 = 未填，删键就退化成旧格式豁免。
 - **写歪就是违规**：全角冒号、大小写变体（`t2` / `Done`）、多余文字（`tier: T2（可能升级）`）、不认识的键、同一个键写两遍——闸门都会报出来并给出正确写法。不再兼容旧的散文形态（`- **档位**:` 这种写法已经不再被读取）。
 - **`键:` 后面留空 = 还没填**：模板里就是这样留位的。没填不算违规，该字段是否必填由各自的检查决定（`plan.md` 的档位/类型必填；`prd.md` 的档位可选；`journal.md` 的状态没填 = 还没收尾——这时不查 `commit`、`## 验证结果`、`## 改动文件清单` 等收尾字段；但带 `walkthrough:` 键的新格式仍要求第 12 节存在，且 `walkthrough:` 已填 `done` / `na` / `failed` 时走查字段照常按值检查，提前填了 `walkthrough: done` 就会查字段，历史日志不必回填）。
-- **`walkthrough:` 键是新格式标记**：写 `done` / `na` / `failed`（空 = 未填）。旧 journal 没有这个键 → 按旧格式豁免：不要求第 12 节、不查走查字段。**不要删新模板的 `walkthrough:` 键**——删了就退化成旧格式豁免；只加键不写节会被拦。`failed` 时 `status` 不许写 `DONE` / `DONE_WITH_CONCERNS`，只许 `BLOCKED` / `NEEDS_CONTEXT`（或修好重走）。结论与值必须一致：`done` 的结论须精确为 `通过`，`failed` 须精确为 `未通过`。
-- **`verification_budget:` 键是验证预算的新格式标记**：写 `yes`。头块有这个键时 T2 / T3 的 plan 必须有「## 验证预算」（三字段非空，T3 还须「T3 选档理由」）；T0 / T1 可写「不适用」。旧 plan（含基线 main 上带 target_* 但无此键的）按旧格式豁免，**不要删新模板的 `verification_budget:` 键**伪装旧格式。
-- **`verification_record:` 键是新格式标记**：写 `yes`。T2 / T3 新格式 journal 必须有「## 验证记录」与「## 抖动登记」两节；旧 journal 没有这个键时按旧格式豁免，**不要删新模板的 `verification_record:` 键**伪装旧格式。
-- **双轴状态（delivery × verification）**：新模板的 `delivery` / `verification` 键也是新格式标记；旧 journal / plan / 切片没有新键时按旧格式整体豁免，**不要删键伪装旧格式**。新模板带键留空 = 未填，收尾 / 批准时必填，闸门拦空值。一致性：`DONE` ⇒ delivered 且 verification≠unchecked；`DONE_WITH_CONCERNS` ⇒ partial 或 isolated / unchecked；`walkthrough: done` ⇒ verification=end_to_end；`BLOCKED` / `NEEDS_CONTEXT` ⇒ delivery≠delivered。T1 的新模板 journal 也要求双轴一致与「计划收尾 rev」（与 plan `rev` 对账），但不与 plan 目标对账；T2 / T3 的 plan `target_delivery` / `target_verification` 与 journal 收尾对账，低于目标只能 `DONE_WITH_CONCERNS` 并在「## 结束状态」写「低于目标原因」。
+- **`walkthrough:` 键是新格式标记**：写 `done` / `na` / `failed`（空 = 未填）。旧 journal 没有这个键 → 按旧格式豁免：不要求第 12 节、不查走查字段；只加键不写节会被拦。`failed` 时 `status` 不许写 `DONE` / `DONE_WITH_CONCERNS`，只许 `BLOCKED` / `NEEDS_CONTEXT`（或修好重走）。结论与值必须一致：`done` 的结论须精确为 `通过`，`failed` 须精确为 `未通过`。
+- **`verification_budget:` 键是验证预算的新格式标记**：写 `yes`。头块有这个键时 T2 / T3 的 plan 必须有「## 验证预算」（三字段非空，T3 还须「T3 选档理由」）；T0 / T1 可写「不适用」。旧 plan（含基线 main 上带 target_* 但无此键的）按旧格式豁免。
+- **`verification_record:` 键是新格式标记**：写 `yes`。T2 / T3 新格式 journal 必须有「## 验证记录」与「## 抖动登记」两节；旧 journal 没有这个键时按旧格式豁免。
+- **双轴状态（delivery × verification）**：新模板的 `delivery` / `verification` 键也是新格式标记；旧 journal / plan / 切片没有新键时按旧格式整体豁免。新模板带键留空 = 未填，收尾 / 批准时必填，闸门拦空值。一致性：`DONE` ⇒ delivered 且 verification≠unchecked；`DONE_WITH_CONCERNS` ⇒ partial 或 isolated / unchecked；`walkthrough: done` ⇒ verification=end_to_end；`BLOCKED` / `NEEDS_CONTEXT` ⇒ delivery≠delivered。T1 的新模板 journal 也要求双轴一致与「计划收尾 rev」（与 plan `rev` 对账），但不与 plan 目标对账；T2 / T3 的 plan `target_delivery` / `target_verification` 与 journal 收尾对账，低于目标只能 `DONE_WITH_CONCERNS` 并在「## 结束状态」写「低于目标原因」。
 - **初始置信度与 rev**：T2 / T3 plan 的 `confidence` 按最弱一步定级：speculative / plausible / validated / verified。speculative / plausible 必填「最弱假设」（哪步是猜的、猜错代价）；validated / verified 必填「置信度证据」引用行（实测记录 / 文档 / 仓库路径），附不出就降级；speculative 的第一步必须是调研 / 探针，或在确认里写固定行 `风险接受: <批准人> / <YYYY-MM-DD>`（批准人与日期都要填；说明文字不算）。journal 不填完成置信度。`rev`（所有新格式 plan，T1 起）初始 1，修订 +1 并在「## 修订记录」加一行（改什么 / 为什么 / 谁批准）；`rev > 1` 时修订记录必须非空；收尾在 journal「## 结束状态」记「计划收尾 rev」，与 plan 的 `rev` 一致（不分档位）。
 - **验收-证据映射表**：T2 / T3 plan 的「## 验收-证据映射表」逐行写 `| 验收条目 | 证据方式 | 类型 |`，类型只能是 命令 / 走查 / 人工确认 / 无；证据方式非空；「无」必须带理由；有「无」行时 journal 的 `verification` 不许 `end_to_end`。T1 不填。
 - **阻塞与取消**：`BLOCKED` / `NEEDS_CONTEXT` 时头块 `blocked_reason` 必填，正文固定行 `恢复条件: ...` 必填。切片 `status: cancelled` 时「取消原因」必填；前置切片 cancelled 时下游不许 `completed`（除非计划修订去依赖）；有 cancelled 切片且 journal `delivery: delivered` 时须在「下一步」说明取消切片与范围变化，否则降 `DONE_WITH_CONCERNS`。
 - **下一步分级与去向**：journal「## 下一步」每条要有 `分级: 必须` / `分级: 建议` 与 `去向:` 行；去向可为 `docs` / `adr` / `memory` / `journal` / `tasks/<日期>-<简述>/`。`DONE` 时「必须」项的去向必须是**已建**的后续任务目录，否则先建后续任务或把状态降为 `DONE_WITH_CONCERNS`。
 - **头块必须在第一行**：`<!-- gate` 前面不能有空行、标题或别的注释；没闭合（缺 `-->`）也是违规。
 
-`review.md` 只有一个范围对账新格式标记键 `scope_reconciled:`（`yes`）；旧 review 没有这个键时按旧格式豁免。`status` 与 `commit` 的人类可读说明仍写在 journal 的 `## 结束状态` / `## 主要提交` 两节里，但闸门只读头块。
+`status` 与 `commit` 的人类可读说明仍写在 journal 的 `## 结束状态` / `## 主要提交` 两节里，但闸门只读头块；`review.md` 的 `scope_reconciled:` 见上面头块表。
 
 正文里的字段行（`- **目标**:` / `- **相关文件**:` / `- **优先级**:` 这些）只认 `-` + 空格 + `**标签**` + 半角冒号。全角冒号、`*` / `+` 列表符会被当成**没填**，闸门会额外指一行「这一行写法不对」——看到这条就直接改成半角。
 
@@ -119,7 +120,7 @@ type: bug-repro
 - 升级线 + 涉及公开接口或跨模块 → 建目录，并且 seam 写进 `plan.md`（T2 / T3 随 plan 一次批准，不另设检查点）
 - 修 bug 且现象无法稳定复现 → **不看规模，建目录并按 T3 走**
 
-**T2 / T3 还要多一份 `review.md`**（审查裁决单）：这两档的审查必须由**独立子 agent** 做，报告原文贴进裁决单再逐条处理。`check-gates.sh` 会检查它是否存在且填全——见 `docs/agents/任务分级.md` 的「人检查点与独立审查」。**派不出独立子 agent 时任务阻塞在这一步**，不许主线程自审顶替；改动影响渲染时，裁决单里还要有视觉复核的证据（截图路径或测量值）。
+**T2 / T3 还要多一份 `review.md`**：由**独立子 agent** 审、原文贴入并逐条处理；**派不出即阻塞，不许自审顶替**。细则见 `docs/agents/任务分级.md` 的「人检查点与独立审查」与 `skills/pre-review/SKILL.md` 的「谁执行」。
 
 两处容易踩的界线：
 
@@ -148,8 +149,7 @@ tasks/2026-08-04-add-login/
 ### 切片文件范围与并行 worktree
 
 - **文件范围写法**：每行一个路径，不许 glob；目录以 `/` 结尾；允许与其他切片重叠的锁文件 / barrel / 配置用 `shared:` 前缀（例 `shared: package-lock.json`），合并时串行处理并写明说明。只拦真正的 glob：`*` / `?`、`{a,b}` 花括号展开、带范围或否定的字符类（如 `[a-z]` / `[!0-9]`）；Next.js / Astro 的 `[id]`、`[...slug]` 这类方括号动态段按普通路径字符处理。同任务非 shared 范围重叠会被闸门拦下（重新切分 / 加依赖串行化 / 标 shared；比较前统一归一化 `./` 与分隔符）；两个 `in_progress` 切片重叠同样拦（同工作树有效；并行 worktree 靠静态检查 + 审查范围对账）。新模板切片（T1 起）都查文件范围；`completed` 时 delivery=delivered 且 verification 必填。
-- **并行切片（仅 T2 / T3）**：协调者派发前为每个并行切片建独立 Git worktree + 分支，固定放在仓库外同级目录 `../<项目名>-worktrees/<切片名>`（不建仓库内），切片正文填 `worktree` / `分支` 字段；T1 与串行任务留空或写「无」，主目录直接改。合并顺序由协调者定，逐个合并跑相关闸门，全部合并后跑全量闸门；完结或 cancelled 切片必须删 worktree + 分支，journal 收尾写清理结果（`git worktree list` 只剩主目录）。
-- **边界**：worktree 不是沙箱——端口、本地数据库、未入库文件（`.env` 等）不隔离；协调者派发时交代各切片端口与本地配置；依赖目录不共享时注意磁盘与安装成本。
+- **并行切片（仅 T2 / T3）**：worktree 路径、合并与清理、边界见 `AGENTS.md` 的「协调者与派发」；T1 与串行任务留空或写「无」，主目录直接改；切片正文填 `worktree` / `分支` 字段。
 
 ### 提交粒度
 
@@ -259,7 +259,7 @@ git commit -m "chore: 归档 add-login"
 
 模板的 `scripts/check-gates.sh` 会随脚手架更新一起进来，而**新规则对历史文件是全红的**：昨天还是零违规，今天可能是几百条。这不是你的代码坏了，是旧任务记录按旧格式写的。
 
-**同步不是治理。** 上面这种情况要单列一个任务；同步本身只按 `docs/agents/任务分级.md` 的「纯文件同步」判档——只动文档与机制文件、`src/` 零改动时是 T1，别把两件事合成一个 T3。例外：`walkthrough:` / `verification_record:`（journal）与 `verification_budget:`（plan）是为存量兼容加的表头键——旧文件没有这些键时对应新段 / 新字段按旧格式豁免，同步后不会因缺第 12 节、验证记录 / 抖动登记或验证预算变红；想回填是可选，不是治理项。
+**同步不是治理。** 存量违规单列一个任务；同步按 `docs/agents/任务分级.md` 的「纯文件同步」判档。例外：`walkthrough:` / `verification_record:` / `verification_budget:` 是存量兼容表头键，旧文件缺键时对应段 / 字段按旧格式豁免，回填可选。
 
 先分类，再选路线——一刀切通常不是最省事的：
 
