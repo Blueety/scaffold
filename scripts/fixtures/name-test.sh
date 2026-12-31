@@ -40,7 +40,7 @@ fi
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/name-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$TMP/sh" "$TMP/ps"
+mkdir -p "$TMP/sh" "$TMP/ps" "$TMP/cache"
 
 pass=0; fail=0
 ok() { printf '  ok   %s\n' "$1"; pass=$((pass + 1)); }
@@ -51,27 +51,38 @@ no() { printf '  FAIL %s\n' "$1"; fail=$((fail + 1)); }
 #
 # 为什么必须有 ${4}：只比「两边结果相同」，两个脚本**同时放过**一个非法名字也会 PASS。
 # 曾经的真实缺陷正是两边一起放过 C1 控制字符——一致性检查对它无能为力。
+# bash 侧结果按对照顺序缓存：每种 PowerShell 都跑完整对照，但 init.sh 的双 locale
+# 实跑只在第一轮做（同一张名字表、同一个仓库，结果与 PowerShell 无关），后续轮次
+# 只跑 init.ps1 对照。索引在每轮 run_table 前归零，缓存键与条目一一对应。
+CMP_IDX=0
 compare() {
-    local label="$PS: $1" bash_val="$2" ps_expr="$3" want="${4:-}" r1 r2 a b
-    rm -rf "$TMP/sh" "$TMP/ps"; mkdir -p "$TMP/sh" "$TMP/ps"
-
-    ( cd "$TMP/sh" && "$B" "$INIT_SH" "$bash_val" ) >/dev/null 2>&1
-    r1=$?
-    # 同一张表还要在 LC_ALL=C 下再跑一遍：init.sh 的判定必须与 locale 无关。
-    # 真实缺陷正是这样漏掉的——本地 UTF-8 locale 拦下的名字，CI 的 C locale 放行
-    # （Windows runner 实测）。只比两边一致性发现不了它，只在一种 locale 下跑也发现不了。
-    #
-    # 两次之间必须清空目录：上一次接受了就会生成 `<名字>/`，再跑一次 init.sh 会因为
-    # 「目录已存在」而拒绝——那是另一条规则，会伪装成 locale 差异（实测踩过一次）。
-    rm -rf "$TMP/sh"; mkdir -p "$TMP/sh"
-    ( cd "$TMP/sh" && LC_ALL=C "$B" "$INIT_SH" "$bash_val" ) >/dev/null 2>&1
-    r1c=$?
+    local label="$PS: $1" bash_val="$2" ps_expr="$3" want="${4:-}" r1 r2 a b r1c ac
+    local cache="$TMP/cache/$CMP_IDX"
+    CMP_IDX=$((CMP_IDX + 1))
+    if [ -f "$cache" ]; then
+        { IFS= read -r a; IFS= read -r ac; IFS= read -r r1; } < "$cache"
+    else
+        rm -rf "$TMP/sh"; mkdir -p "$TMP/sh"
+        ( cd "$TMP/sh" && "$B" "$INIT_SH" "$bash_val" ) >/dev/null 2>&1
+        r1=$?
+        # 同一张表还要在 LC_ALL=C 下再跑一遍：init.sh 的判定必须与 locale 无关。
+        # 真实缺陷正是这样漏掉的——本地 UTF-8 locale 拦下的名字，CI 的 C locale 放行
+        # （Windows runner 实测）。只比两边一致性发现不了它，只在一种 locale 下跑也发现不了。
+        #
+        # 两次之间必须清空目录：上一次接受了就会生成 `<名字>/`，再跑一次 init.sh 会因为
+        # 「目录已存在」而拒绝——那是另一条规则，会伪装成 locale 差异（实测踩过一次）。
+        rm -rf "$TMP/sh"; mkdir -p "$TMP/sh"
+        ( cd "$TMP/sh" && LC_ALL=C "$B" "$INIT_SH" "$bash_val" ) >/dev/null 2>&1
+        r1c=$?
+        a=$([ "$r1" -eq 0 ] && echo 接受 || echo 拒绝)
+        ac=$([ "$r1c" -eq 0 ] && echo 接受 || echo 拒绝)
+        printf '%s\n%s\n%s\n' "$a" "$ac" "$r1" > "$cache"
+    fi
+    rm -rf "$TMP/ps"; mkdir -p "$TMP/ps"
     ( cd "$TMP/ps" && "$PS" -NoProfile -ExecutionPolicy Bypass \
         -Command "& '$(ps_path "$INIT_PS1")' $ps_expr" ) >/dev/null 2>&1
     r2=$?
 
-    a=$([ "$r1" -eq 0 ] && echo 接受 || echo 拒绝)
-    ac=$([ "$r1c" -eq 0 ] && echo 接受 || echo 拒绝)
     b=$([ "$r2" -eq 0 ] && echo 接受 || echo 拒绝)
     case "$want" in accept) want="接受" ;; reject) want="拒绝" ;; esac
     if [ "$a" != "$ac" ]; then
@@ -131,6 +142,7 @@ check_invalid_utf8() {
 
 for PS in "${PS_LIST[@]}"; do
     echo "== 名字接受集：init.sh vs $PS =="
+    CMP_IDX=0
     run_table
     echo
 done

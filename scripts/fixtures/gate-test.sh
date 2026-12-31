@@ -5,17 +5,128 @@
 #   G2  plan.md 不写「目标」要报
 #   G3  纯重命名（归档）不算改动存活；但拍平归档必须报
 #
-# 用法：bash scripts/fixtures/gate-test.sh
+# 用法：bash scripts/fixtures/gate-test.sh          # 默认全量（本地 / 定时不变）
+#       GATE_SECTIONS=G-pristine,G-crlf bash scripts/fixtures/gate-test.sh
+#       # 只跑列出的段（按段标题 `== ID: ... ==` 的 ID 精确匹配；未知 ID 报错退出 2）。
 # 退出码 0 = 全过。需要 git 与 bash 4+。
 
 set -u
 trap '' PIPE
 
-REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+REPO_ROOT="${GATE_TEST_REPO_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 REPO="$REPO_ROOT"
 TPL="$REPO_ROOT/templates"
 INIT="$REPO_ROOT/init.sh"
 B="${BASH:-bash}"
+
+# 段选择：GATE_SECTIONS=id1,id2 只执行列出的段；空（默认）= 全量。
+# 实现：按段标题切出临时脚本再跑（helper 函数定义与固定收尾始终保留；段内 helper
+# 即使所在段未选中也会保留，供选中的段调用）。不删任何段的代码与断言。
+if [ -n "${GATE_SECTIONS:-}" ]; then
+    [ -f "$0" ] || { echo "错误: 段选择需要直接运行 gate-test.sh（$0 不是文件）" >&2; exit 2; }
+    _gate_filtered="$(mktemp "${TMPDIR:-/tmp}/gate-test-filtered.XXXXXX")" || exit 2
+    trap 'rm -f "$_gate_filtered"' EXIT
+    GATE_SECTIONS_REQUEST="$GATE_SECTIONS" awk '
+        BEGIN {
+            nreq = 0
+            n = split(ENVIRON["GATE_SECTIONS_REQUEST"], raw, ",")
+            for (i = 1; i <= n; i++) {
+                id = raw[i]
+                gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", id)
+                if (id == "") continue
+                if (!(id in wanted)) { wanted[id] = 1; req[++nreq] = id }
+            }
+            if (nreq == 0) {
+                print "错误: GATE_SECTIONS 为空，没有可运行的段" > "/dev/stderr"
+                bad = 1
+                exit 2
+            }
+            n = 0
+        }
+        { lines[++n] = $0 }
+        END {
+            if (bad) exit 2
+            nsec = 0
+            footer = 0
+            for (i = 1; i <= n; i++) {
+                line = lines[i]
+                if (line ~ /^#@gate-test-footer[ \t]*$/) { footer = i; continue }
+                if (line ~ /^echo "== .*=="$/) {
+                    s = line
+                    sub(/^echo "== /, "", s)
+                    sub(/[ \t]*=="$/, "", s)
+                    id = s
+                    p = index(s, ":")
+                    if (p > 0) id = substr(s, 1, p - 1)
+                    gsub(/^[ \t]+|[ \t]+$/, "", id)
+                    nsec++
+                    sec_start[nsec] = i
+                    sec_id[nsec] = id
+                    sec_sel[nsec] = (id in wanted)
+                    if (id in wanted) matched[id] = 1
+                }
+            }
+            for (r = 1; r <= nreq; r++) {
+                id = req[r]
+                if (!(id in matched)) {
+                    print "错误: GATE_SECTIONS 含未知段：" id > "/dev/stderr"
+                    exit 2
+                }
+            }
+            if (nsec == 0) { print "错误: gate-test 中没有找到段标题" > "/dev/stderr"; exit 2 }
+            if (footer == 0) { print "错误: gate-test 缺少收尾标记" > "/dev/stderr"; exit 2 }
+            header_end = sec_start[1] - 1
+            # 第一段的 sec 计时行紧贴在第一个段头前，不能当 preamble 无条件打印；
+            # 退回到该 sec 行之前，让主循环按下一段是否选中决定。
+            j = header_end
+            while (j >= 1 && lines[j] ~ /^[ \t]*$/) j--
+            if (j >= 1 && lines[j] ~ /^sec "/) header_end = j - 1
+            for (i = 1; i <= header_end; i++) print lines[i]
+            sel_count = 0
+            sel_names = ""
+            for (k = 1; k <= nsec; k++) {
+                is_head[sec_start[k]] = k
+                if (sec_sel[k]) {
+                    sel_count++
+                    sel_names = sel_names (sel_names == "" ? "" : ",") sec_id[k]
+                }
+            }
+            cur_sel = 0
+            in_helper = 0
+            for (i = header_end + 1; i <= footer - 1; i++) {
+                line = lines[i]
+                if (in_helper) {
+                    print line
+                    if (line ~ /^}[ \t]*$/) in_helper = 0
+                    continue
+                }
+                if (i in is_head) cur_sel = sec_sel[is_head[i]]
+                if (line ~ /^sec "/) {
+                    j = i + 1
+                    while (j <= n && lines[j] ~ /^[ \t]*$/) j++
+                    if ((j in is_head) && sec_sel[is_head[j]]) print line
+                    continue
+                }
+                if (line ~ /^[A-Za-z_][A-Za-z0-9_]*\(\)[ \t]*\{/) {
+                    print line
+                    if (line !~ /}[ \t]*$/) in_helper = 1
+                    continue
+                }
+                if (cur_sel) print line
+            }
+            for (i = footer; i <= n; i++) print lines[i]
+            printf "[gate-test] GATE_SECTIONS 选中 %d/%d 段：%s\n", sel_count, nsec, sel_names > "/dev/stderr"
+        }
+    ' "$0" > "$_gate_filtered"
+    _gate_rc=$?
+    if [ "$_gate_rc" -eq 0 ]; then
+        GATE_SECTIONS= GATE_TEST_REPO_ROOT="$REPO_ROOT" "$B" "$_gate_filtered"
+        _gate_rc=$?
+    fi
+    rm -f "$_gate_filtered"
+    trap - EXIT
+    exit "$_gate_rc"
+fi
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/gate-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
@@ -53,16 +164,22 @@ drop_section() { # $1=文件 $2=节标题（不带 ## ）
 has() { if printf '%s' "$2" | grep -qF -- "$1"; then ok "$3"; else no "$3"; dump_out "$2"; fi; }
 not() { if printf '%s' "$2" | grep -qF -- "$1"; then no "$3"; dump_out "$2"; else ok "$3"; fi; }
 
-# 一个生成出来的项目 + git 仓库。安装钩子但用 -c core.hooksPath=/dev/null
-# 绕过它：fixture 要造「闸门会判红」的历史状态，不能让钩子拦在造数据的路上。
+# 一个生成出来的项目 + git 仓库。金样用真实 init.sh 生成一次（含 .git 与 init
+# 提交），其余用例只 cp -r 金样（禁用硬链接），每个用例目录与 .git 独立、变异不串扰。
+# 钩子安装但提交时用 -c core.hooksPath=/dev/null 绕过：fixture 要造「闸门会判红」的
+# 历史状态，不能让钩子拦在造数据的路上。
 new_project() {
-    local d="$1"
-    mkdir -p "$TMP/gen"
-    ( cd "$TMP/gen" && "$B" "$INIT" "$(basename "$d")" >/dev/null 2>&1 ) || return 1
-    cp -r "$TMP/gen/$(basename "$d")" "$d" || return 1
-    rm -rf "$TMP/gen/$(basename "$d")"
-    ( cd "$d" && git init -q . && git add -A \
-      && git -c user.email=t@t -c user.name=t -c core.hooksPath=/dev/null commit -qm init ) >/dev/null 2>&1
+    local d="$1" gold="$TMP/gold-project"
+    if [ ! -d "$gold/.git" ]; then
+        rm -rf "$gold" "$TMP/gen/gold-project"
+        mkdir -p "$TMP/gen"
+        ( cd "$TMP/gen" && "$B" "$INIT" gold-project >/dev/null 2>&1 ) || return 1
+        cp -r "$TMP/gen/gold-project" "$gold" || return 1
+        rm -rf "$TMP/gen/gold-project"
+        ( cd "$gold" && git add -A \
+          && git -c user.email=t@t -c user.name=t -c core.hooksPath=/dev/null commit -qm init ) >/dev/null 2>&1 || return 1
+    fi
+    cp -r "$gold" "$d"
 }
 
 wip_commit() {
@@ -3443,5 +3560,6 @@ has '选型' "$(cat "$TPL/skills/research/SKILL.md")" "research 含选型触发"
 has '截图基线' "$(cat "$TPL/skills/tdd/SKILL.md")" "tdd 含纯样式截图替代"
 has '长期项目' "$(cat "$TPL/docs/adr/README.md")" "ADR 含长期项目条件化"
 
+#@gate-test-footer
 printf '\n结果: PASS %d / FAIL %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

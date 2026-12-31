@@ -4,13 +4,63 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 每周一次 Windows 全量兜底；常规 PR / push 只跑 Windows 独有价值子集。
+  schedule:
+    - cron: '17 3 * * 1'
   workflow_dispatch:
 
+# 同一 PR 分支的新 push 取消旧 run；main 上不取消（合并 / 定时保留）。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  # 判断 Windows 是否需要全量：定时 / 手动，或改动命中机制文件。
+  # 普通 PR / push 走 windows 子集；机制文件变更额外触发 windows-full（子集保留，
+  # 保证 PR 上 windows 这个必填 check 始终有结果）。
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      windows_full: ${{ steps.filter.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 判断 Windows 全量条件
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          full=false
+          case "$EVENT_NAME" in
+            schedule|workflow_dispatch)
+              full=true
+              ;;
+            *)
+              if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+                full=true
+              elif ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || ! git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
+                full=true
+              elif ! changed="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"; then
+                full=true
+              elif printf '%s\n' "$changed" | grep -Eq '^(templates/|scripts/|init\.sh$|init\.ps1$|\.github/workflows/|\.githooks/)'; then
+                full=true
+              fi
+              ;;
+          esac
+          echo "windows_full=$full"
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+
   # 权威检查：README 树 == templates/ == 两个 init 脚本的真实产物，逐字节相同。
   # 这个不变量只有 Windows 上能全量验（工具是 check-tree.ps1）。
+  # 子集：PR / push 跑 Windows 独有语义（MSYS 路径/CRLF/钩子/进程组/gawk 多字节等）。
   windows:
+    if: github.event_name != 'schedule'
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       # fetch-depth: 2 —— update-test 的「旧版模板生成 → 升上来」用例要取上一个提交；
       # 浅克隆（默认 1）会让这条路径永远没人跑。
@@ -28,7 +78,46 @@ jobs:
         shell: bash
         run: bash scripts/fixtures/name-test.sh
 
-      - name: 闸门检查器验收
+      - name: 闸门检查器验收（Windows 独有语义子集）
+        shell: bash
+        env:
+          GATE_SECTIONS: G-pristine,G-first,G-crlf,G-cwd,G-hookmode,G-hp,G-prepush,G-scope,G-tpl,G-timeout,G-incr-basic
+        run: bash scripts/fixtures/gate-test.sh
+
+      - name: 更新器验收
+        shell: bash
+        run: bash scripts/fixtures/update-test.sh
+
+      - name: 三种画像与旧项目同步验收（冒烟）
+        shell: bash
+        env:
+          PROFILE_SMOKE: "1"
+        run: bash scripts/fixtures/profile-test.sh
+
+  # Windows 全量：每周定时 + 机制文件变更（templates/、scripts/、init、workflow）。
+  windows-full:
+    needs: changes
+    # changes 自身失败时也回退全量（避免 schedule 周没有 Windows 覆盖）；
+    # !cancelled() 保证 PR 新 push 取消旧 run 时不会继续跑全量。
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.windows_full == 'true') }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: 树与两脚本产物逐字节比对
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts/check-tree.ps1 -BashPath "C:\Program Files\Git\bin\bash.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 项目名接受集验收（init.sh vs init.ps1）
+        shell: bash
+        run: bash scripts/fixtures/name-test.sh
+
+      - name: 闸门检查器验收（全量）
         shell: bash
         run: bash scripts/fixtures/gate-test.sh
 
@@ -36,7 +125,7 @@ jobs:
         shell: bash
         run: bash scripts/fixtures/update-test.sh
 
-      - name: 三种画像与旧项目同步验收
+      - name: 三种画像与旧项目同步验收（全量）
         shell: bash
         run: bash scripts/fixtures/profile-test.sh
 
@@ -44,6 +133,7 @@ jobs:
   # 外加四个 fixture 都跑一遍。
   linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       # fetch-depth: 2 —— update-test 的「旧版模板生成 → 升上来」用例要取上一个提交；
       # 浅克隆（默认 1）会让这条路径永远没人跑。
@@ -81,8 +171,10 @@ jobs:
 
   # macOS：系统自带的是 bash 3.2 与 BSD 工具链。生成出来的项目必须在这里能跑起来——
   # 这正是「不用 bash 4 语法」那条约束要保的东西，所以直接跑一遍，不靠推断。
+  # 钉 macos-15（Intel 的 macos-13 已退役）。
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 20
     steps:
       # fetch-depth: 2 —— update-test 的「旧版模板生成 → 升上来」用例要取上一个提交；
       # 浅克隆（默认 1）会让这条路径永远没人跑。
