@@ -8,6 +8,7 @@
 #   3. scaffold-update 同步旧项目：带入画像文件（content）；用户改过的画像不被覆盖
 #
 # 用法：bash scripts/fixtures/profile-test.sh
+#       冒烟（Windows CI 用）：PROFILE_SMOKE=1 bash scripts/fixtures/profile-test.sh
 # 退出码 0 = 全过。需要 git 与 bash 3.2+。
 
 set -u
@@ -32,14 +33,21 @@ subst() { sed "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 # macOS 自带的 BWK awk 在 UTF-8 locale 下比较中文会误判相等（见 check-gates.sh），按字节比。
 drop_section() { LC_ALL=C awk -v t="## $2" '$0 == t { skip = 1; next } skip && /^## / { skip = 0 } !skip { print }' "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 
+# 金样项目：用真实 init.sh 生成一次（含 .git 与 init 提交），其余用例只做普通
+# 拷贝（cp -r，禁用硬链接），每个用例的目录与 .git 互不共享、变异不串扰。
+GOLD_PROJ="$TMP/gold-project"
 new_proj() { # $1=目标目录
     local d="$1"
-    mkdir -p "$TMP/gen"
-    ( cd "$TMP/gen" && "$B" "$INIT" "$(basename "$d")" >/dev/null 2>&1 ) || return 1
-    cp -r "$TMP/gen/$(basename "$d")" "$d" || return 1
-    rm -rf "$TMP/gen/$(basename "$d")"
-    ( cd "$d" && git add -A >/dev/null 2>&1 &&
-      git -c user.email=t@t -c user.name=t -c core.hooksPath=/dev/null commit -qm init >/dev/null 2>&1 )
+    if [ ! -d "$GOLD_PROJ/.git" ]; then
+        rm -rf "$GOLD_PROJ" "$TMP/gen/gold-project"
+        mkdir -p "$TMP/gen"
+        ( cd "$TMP/gen" && "$B" "$INIT" gold-project >/dev/null 2>&1 ) || return 1
+        cp -r "$TMP/gen/gold-project" "$GOLD_PROJ" || return 1
+        rm -rf "$TMP/gen/gold-project"
+        ( cd "$GOLD_PROJ" && git add -A >/dev/null 2>&1 &&
+          git -c user.email=t@t -c user.name=t -c core.hooksPath=/dev/null commit -qm init >/dev/null 2>&1 ) || return 1
+    fi
+    cp -r "$GOLD_PROJ" "$d"
 }
 
 run_gate() { ( cd "$1" && "$B" scripts/check-gates.sh 2>&1 ); }
@@ -385,6 +393,14 @@ seed_task "$P" t1
 out="$(run_gate "$P")"; rc=$?
 [ "$rc" -eq 0 ] && ok "自用工具 T1 不合条件段也放行（最轻）" || { no "自用工具 T1 应放行（实际 ${rc}）"; printf '%s\n' "$out" | sed -n '1,40p'; }
 not "并行评估" "$out" "最轻画像 T1 不要求并行评估"
+
+# 冒烟模式（Windows CI）：只跑上面这一段最轻画像路径，其余全量段跳过。
+if [ -n "${PROFILE_SMOKE:-}" ]; then
+    printf '\n[冒烟] PROFILE_SMOKE=1：只跑最轻画像 + T1 闸门冒烟，跳过其余段\n'
+    printf '\n结果: PASS %d / FAIL %d\n' "$pass" "$fail"
+    [ "$fail" -eq 0 ]
+    exit $?
+fi
 
 P="$TMP/self-t2"; new_proj "$P" || { echo "建项目失败"; exit 2; }
 seed_task "$P" t2
